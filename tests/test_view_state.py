@@ -112,6 +112,8 @@ def test_save_curve_only_restores_camera_skull_and_grid(
     view.set_mesh_visible(True)
 
     camera = view.camera_position()
+    view_angle_before = view.plotter.camera.view_angle
+    parallel_scale_before = view.plotter.camera.parallel_scale
     grid_before = np.asarray(
         view.plotter.renderer.cube_axes_actor.GetBounds()
     ).copy()
@@ -138,6 +140,10 @@ def test_save_curve_only_restores_camera_skull_and_grid(
     np.testing.assert_allclose(
         np.asarray(view.camera_position()), np.asarray(camera)
     )
+    # ``Camera.zoom`` changes the view angle (perspective) or parallel scale
+    # (parallel projection); the camera_position setter restores neither.
+    assert view.plotter.camera.view_angle == view_angle_before
+    assert view.plotter.camera.parallel_scale == parallel_scale_before
     np.testing.assert_allclose(
         np.asarray(view.plotter.renderer.cube_axes_actor.GetBounds()),
         grid_before,
@@ -183,6 +189,14 @@ def test_save_curve_only_zooms_out_before_screenshot(
 
     monkeypatch.setattr(Camera, "zoom", spy_zoom)
 
+    original_render = view.plotter.render
+
+    def spy_render(*args, **kwargs):
+        events.append(("render", None))
+        return original_render(*args, **kwargs)
+
+    view.plotter.render = spy_render
+
     def fake_screenshot(*args, **kwargs):
         events.append(("screenshot", None))
 
@@ -190,10 +204,15 @@ def test_save_curve_only_zooms_out_before_screenshot(
 
     view.save_curve_only(tmp_path / "curve_only.png")
 
-    # The framing margin must be applied after reset_camera and before the
-    # screenshot, otherwise the End/Burr hole labels are clipped away.
-    assert [name for name, _ in events] == ["zoom", "screenshot"]
-    assert events[0][1] == pytest.approx(0.9)
+    # The framing margin must be applied after reset_camera and rendered
+    # before the screenshot, otherwise the End/Burr hole labels are clipped
+    # away and the capture depends on the screenshot path to re-render.
+    names = [name for name, _ in events]
+    zoom_index = names.index("zoom")
+    screenshot_index = names.index("screenshot")
+    assert names[zoom_index + 1 : screenshot_index] == ["render"]
+    assert screenshot_index == zoom_index + 2
+    assert events[zoom_index][1] == pytest.approx(0.9)
 
 
 def test_save_curve_only_failure_restores_state(view_and_mesh, tmp_path):

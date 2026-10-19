@@ -236,6 +236,8 @@ class SkullView(QWidget):
         path.parent.mkdir(parents=True, exist_ok=True)
 
         camera = self.camera_position()
+        camera_view_angle = self.plotter.camera.view_angle
+        camera_parallel_scale = self.plotter.camera.parallel_scale
         skull_visible = (
             bool(self.skull_actor.GetVisibility())
             if self.skull_actor is not None
@@ -277,6 +279,9 @@ class SkullView(QWidget):
 
             self.plotter.reset_camera()
             self.plotter.camera.zoom(_CURVE_ONLY_ZOOM)
+            # Render explicitly: the screenshot path may reuse the current
+            # buffer instead of re-rendering the zoomed frame.
+            self.plotter.render()
             self.plotter.screenshot(str(path), scale=2)
         finally:
             # Restore the skull before recomputing bounds so the grid expands
@@ -288,6 +293,10 @@ class SkullView(QWidget):
             )
             self._update_bounds_axes()
             self.plotter.camera_position = camera
+            # ``camera_position`` does not carry the projection settings that
+            # ``Camera.zoom`` changes, so restore them separately.
+            self.plotter.camera.view_angle = camera_view_angle
+            self.plotter.camera.parallel_scale = camera_parallel_scale
             self.plotter.render()
 
     def _update_bounds_axes(self) -> None:

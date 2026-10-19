@@ -33,5 +33,7 @@ def test_matches_matlab_reference_pointwise():
     assert fit.points.shape == (400, 3)
     # The final reviewer measured a max deviation of 1.48e-13 mm; this
     # tolerance stays far below the required 1e-6 mm.
-    np.testing.assert_allclose(fit.s_mm, reference[:, 0], atol=1e-9)
-    np.testing.assert_allclose(fit.points, reference[:, 1:], atol=1e-9)
+    np.testing.assert_allclose(fit.s_mm, reference[:, 0], atol=1e-9, rtol=0)
+    np.testing.assert_allclose(
+        fit.points, reference[:, 1:], atol=1e-9, rtol=0
+    )
