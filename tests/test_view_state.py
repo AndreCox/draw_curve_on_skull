@@ -9,6 +9,19 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("PYVISTA_OFF_SCREEN", "true")
 
 
+def _points():
+    return [np.array([0.2, 0.2, 0.0]), np.array([0.5, 0.4, 0.0])]
+
+
+def _fit():
+    return CurveFit(
+        points=np.array(
+            [[0.2, 0.2, 0.0], [0.35, 0.3, 0.0], [0.5, 0.4, 0.0]]
+        ),
+        s_mm=np.array([0.0, 0.3, 0.6]),
+    )
+
+
 @pytest.fixture
 def view_and_mesh():
     pytest.importorskip("PyQt6")
@@ -33,13 +46,8 @@ def view_and_mesh():
 
 def test_overlays_are_replaced_and_unpickable(view_and_mesh):
     view, mesh = view_and_mesh
-    points = [np.array([0.2, 0.2, 0.0]), np.array([0.5, 0.4, 0.0])]
-    fit = CurveFit(
-        points=np.array(
-            [[0.2, 0.2, 0.0], [0.35, 0.3, 0.0], [0.5, 0.4, 0.0]]
-        ),
-        s_mm=np.array([0.0, 0.3, 0.6]),
-    )
+    points = _points()
+    fit = _fit()
 
     view.set_mesh(mesh)
     view.set_mesh(mesh)
@@ -64,22 +72,49 @@ def test_overlays_are_replaced_and_unpickable(view_and_mesh):
         else:
             assert actor.GetPickable() == 0, name
 
+    assert view.axes_actor.GetPickable() == 0
+    assert view.plotter.renderer.cube_axes_actor.GetPickable() == 0
 
-def test_save_curve_only_restores_camera_and_skull(view_and_mesh, tmp_path):
+
+def test_overlay_updates_preserve_camera(view_and_mesh):
     view, mesh = view_and_mesh
-    points = [np.array([0.2, 0.2, 0.0]), np.array([0.5, 0.4, 0.0])]
-    fit = CurveFit(
-        points=np.array(
-            [[0.2, 0.2, 0.0], [0.35, 0.3, 0.0], [0.5, 0.4, 0.0]]
-        ),
-        s_mm=np.array([0.0, 0.3, 0.6]),
+    points = _points()
+    view.set_mesh(mesh)
+
+    raw_camera = view.plotter.renderer.GetActiveCamera()
+    raw_camera.SetPosition(7.0, -6.0, 4.0)
+    raw_camera.SetFocalPoint(0.3, 0.3, 0.0)
+    raw_camera.SetViewUp(0.0, 0.0, 1.0)
+    raw_camera.Modified()
+    before = view.camera_position()
+
+    view.set_points(points)
+    np.testing.assert_allclose(
+        np.asarray(view.camera_position()), np.asarray(before)
     )
+
+    view.set_curve(_fit(), points)
+    np.testing.assert_allclose(
+        np.asarray(view.camera_position()), np.asarray(before)
+    )
+
+
+def test_save_curve_only_restores_camera_skull_and_grid(
+    view_and_mesh, tmp_path
+):
+    view, mesh = view_and_mesh
+    points = _points()
+    fit = _fit()
     view.set_mesh(mesh)
     view.set_points(points)
     view.set_curve(fit, points)
     view.reset_view()
+    view.set_mesh_visible(True)
 
     camera = view.camera_position()
+    grid_before = np.asarray(
+        view.plotter.renderer.cube_axes_actor.GetBounds()
+    ).copy()
     observed = {}
 
     def fake_screenshot(*args, **kwargs):
@@ -103,3 +138,91 @@ def test_save_curve_only_restores_camera_and_skull(view_and_mesh, tmp_path):
     np.testing.assert_allclose(
         np.asarray(view.camera_position()), np.asarray(camera)
     )
+    np.testing.assert_allclose(
+        np.asarray(view.plotter.renderer.cube_axes_actor.GetBounds()),
+        grid_before,
+    )
+
+
+def test_save_curve_only_requires_curve(view_and_mesh, tmp_path):
+    view, mesh = view_and_mesh
+    view.set_mesh(mesh)
+    path = tmp_path / "curve_only.png"
+
+    with pytest.raises(RuntimeError, match="requires a curve"):
+        view.save_curve_only(path)
+
+    assert not path.exists()
+
+
+def test_save_curve_only_failure_restores_state(view_and_mesh, tmp_path):
+    view, mesh = view_and_mesh
+    points = _points()
+    fit = _fit()
+    view.set_mesh(mesh)
+    view.set_points(points)
+    view.set_curve(fit, points)
+    view.reset_view()
+
+    camera = view.camera_position()
+
+    def failing_screenshot(*args, **kwargs):
+        raise RuntimeError("capture failed")
+
+    view.plotter.screenshot = failing_screenshot
+
+    with pytest.raises(RuntimeError, match="capture failed"):
+        view.save_curve_only(tmp_path / "curve_only.png")
+
+    assert "curve_end" not in view.plotter.actors
+    assert "curve_end_label-labels" not in view.plotter.actors
+    assert view.skull_actor.GetVisibility() == 1
+    np.testing.assert_allclose(
+        np.asarray(view.camera_position()), np.asarray(camera)
+    )
+
+
+def test_visibility_updates_and_restores_grid_bounds(view_and_mesh):
+    view, mesh = view_and_mesh
+    points = _points()
+    view.set_mesh(mesh)
+    view.set_points(points)
+    view.set_curve(_fit(), points)
+    view.set_mesh_visible(True)
+
+    grid_visible = np.asarray(
+        view.plotter.renderer.cube_axes_actor.GetBounds()
+    ).copy()
+    view.set_mesh_visible(False)
+    grid_hidden = np.asarray(
+        view.plotter.renderer.cube_axes_actor.GetBounds()
+    ).copy()
+    view.set_mesh_visible(True)
+    grid_restored = np.asarray(
+        view.plotter.renderer.cube_axes_actor.GetBounds()
+    ).copy()
+
+    assert not np.allclose(grid_visible, grid_hidden)
+    np.testing.assert_allclose(grid_restored, grid_visible)
+
+
+@pytest.mark.parametrize(
+    ("points", "message"),
+    [
+        (np.zeros((1, 3)), "at least two points"),
+        (np.zeros((2, 2)), "shape"),
+    ],
+)
+def test_set_curve_rejects_malformed_fit(view_and_mesh, points, message):
+    view, mesh = view_and_mesh
+    clicked = _points()
+    view.set_mesh(mesh)
+    view.set_points(clicked)
+    view.set_curve(_fit(), clicked)
+
+    bad_fit = CurveFit(points=points, s_mm=np.array([0.0]))
+
+    with pytest.raises(ValueError, match=message):
+        view.set_curve(bad_fit, clicked)
+
+    assert "curve" in view.plotter.actors

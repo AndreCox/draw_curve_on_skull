@@ -41,7 +41,8 @@ class SkullView(QWidget):
         self.plotter.set_background("white")
         self.plotter.enable_lightkit()
         self.plotter.show_grid(color="#d0d0d0")
-        self.plotter.add_axes()
+        self.axes_actor = self.plotter.add_axes()
+        self.axes_actor.SetPickable(False)
 
         # The grid/bounds axes are a scene actor too; keep every non-skull
         # actor out of the picking pipeline.
@@ -74,6 +75,7 @@ class SkullView(QWidget):
             ambient=0.25,
             opacity=0.96,
             name="skull",
+            reset_camera=False,
         )
         self.skull_actor.visibility = self._mesh_visible
         self.plotter.reset_camera()
@@ -95,6 +97,8 @@ class SkullView(QWidget):
             point_size=13,
             name="clicked_points",
             pickable=False,
+            reset_camera=False,
+            render=False,
         )
         self.plotter.add_points(
             values[:1],
@@ -103,6 +107,8 @@ class SkullView(QWidget):
             point_size=20,
             name="burr_hole",
             pickable=False,
+            reset_camera=False,
+            render=False,
         )
         label = self.plotter.add_point_labels(
             values[:1],
@@ -115,9 +121,12 @@ class SkullView(QWidget):
             show_points=False,
             always_visible=True,
             pickable=False,
+            reset_camera=False,
+            render=False,
         )
         if hasattr(label, "SetPickable"):
             label.SetPickable(False)
+        self.plotter.render()
 
     def set_curve(
         self, fit: CurveFit | None, points: Sequence[np.ndarray]
@@ -128,21 +137,19 @@ class SkullView(QWidget):
         separately by :meth:`set_points`.
         """
         del points
-        self._remove_actor("curve", render=False)
-        self._curve_points = None
         if fit is None:
+            self._remove_actor("curve", render=False)
+            self._curve_points = None
             self.plotter.render()
             return
 
         curve_points = np.asarray(fit.points, dtype=np.float64)
-        if (
-            curve_points.ndim != 2
-            or curve_points.shape[1] != 3
-            or len(curve_points) < 2
-        ):
-            self.plotter.render()
-            return
+        if curve_points.ndim != 2 or curve_points.shape[1] != 3:
+            raise ValueError("fit.points must have shape (n, 3)")
+        if len(curve_points) < 2:
+            raise ValueError("fit.points must contain at least two points")
 
+        self._remove_actor("curve", render=False)
         self._curve_points = curve_points.copy()
         self.plotter.add_mesh(
             pv.lines_from_points(curve_points),
@@ -150,6 +157,7 @@ class SkullView(QWidget):
             line_width=4,
             name="curve",
             pickable=False,
+            reset_camera=False,
         )
 
     def set_title(self, text: str) -> None:
@@ -181,6 +189,7 @@ class SkullView(QWidget):
         self._mesh_visible = bool(visible)
         if self.skull_actor is not None:
             self.skull_actor.visibility = self._mesh_visible
+            self._update_bounds_axes()
             self.plotter.render()
 
     def reset_view(self) -> None:
@@ -202,6 +211,11 @@ class SkullView(QWidget):
 
     def save_curve_only(self, path: str | Path) -> None:
         """Save a curve-only screenshot, restoring the scene afterwards."""
+        if self._curve_points is None or len(self._curve_points) == 0:
+            raise RuntimeError(
+                "save_curve_only requires a curve; call set_curve() first"
+            )
+
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -211,52 +225,59 @@ class SkullView(QWidget):
             if self.skull_actor is not None
             else False
         )
-        end = (
-            self._curve_points[-1]
-            if self._curve_points is not None and len(self._curve_points) > 0
-            else None
-        )
+        end = self._curve_points[-1]
 
         if self.skull_actor is not None:
             self.skull_actor.visibility = False
         try:
-            if end is not None:
-                end_point = np.asarray([end], dtype=np.float64)
-                self.plotter.add_points(
-                    end_point,
-                    color=_END_COLOR,
-                    render_points_as_spheres=True,
-                    point_size=18,
-                    name="curve_end",
-                    pickable=False,
-                    render=False,
-                )
-                end_label = self.plotter.add_point_labels(
-                    end_point,
-                    ["End"],
-                    name="curve_end_label",
-                    text_color=_END_COLOR,
-                    font_size=12,
-                    bold=True,
-                    shape=None,
-                    show_points=False,
-                    always_visible=True,
-                    pickable=False,
-                    render=False,
-                )
-                if hasattr(end_label, "SetPickable"):
-                    end_label.SetPickable(False)
+            self._update_bounds_axes()
+            end_point = np.asarray([end], dtype=np.float64)
+            self.plotter.add_points(
+                end_point,
+                color=_END_COLOR,
+                render_points_as_spheres=True,
+                point_size=18,
+                name="curve_end",
+                pickable=False,
+                reset_camera=False,
+                render=False,
+            )
+            end_label = self.plotter.add_point_labels(
+                end_point,
+                ["End"],
+                name="curve_end_label",
+                text_color=_END_COLOR,
+                font_size=12,
+                bold=True,
+                shape=None,
+                show_points=False,
+                always_visible=True,
+                pickable=False,
+                reset_camera=False,
+                render=False,
+            )
+            if hasattr(end_label, "SetPickable"):
+                end_label.SetPickable(False)
 
             self.plotter.reset_camera()
             self.plotter.screenshot(str(path), scale=2)
         finally:
+            # Restore the skull before recomputing bounds so the grid expands
+            # back to the full scene, not just the curve.
+            if self.skull_actor is not None:
+                self.skull_actor.visibility = skull_visible
             self._remove_actor(
                 "curve_end", "curve_end_label", render=False
             )
-            if self.skull_actor is not None:
-                self.skull_actor.visibility = skull_visible
+            self._update_bounds_axes()
             self.plotter.camera_position = camera
             self.plotter.render()
+
+    def _update_bounds_axes(self) -> None:
+        """Keep the grid bounds in sync with the visible scene."""
+        update = getattr(self.plotter.renderer, "update_bounds_axes", None)
+        if callable(update):
+            update()
 
     def _remove_actor(self, *names: str, render: bool = True) -> None:
         """Remove named actors, including point-label suffixed actors."""

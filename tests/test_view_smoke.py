@@ -9,6 +9,7 @@ os.environ.setdefault("PYVISTA_OFF_SCREEN", "true")
 
 def test_view_can_be_constructed():
     pytest.importorskip("PyQt6")
+    from PyQt6.QtGui import QGuiApplication
     from PyQt6.QtWidgets import QApplication
 
     from curve_on_skull.geometry import SkullMesh
@@ -25,20 +26,28 @@ def test_view_can_be_constructed():
         view.set_points([np.array([0.2, 0.2, 0.0])])
         assert view.skull_actor is not None
 
-        # Constructing actors does not require OpenGL.  Render one real frame so
-        # this smoke test cannot pass on a host where VTK has no usable context.
-        try:
-            frame = view.plotter.screenshot(return_img=True)
-        except Exception as exc:  # pragma: no cover - depends on the host
+        # QVTKRenderWindowInteractor requires QOpenGLWidget, which Qt's
+        # offscreen platform plugin does not implement.  This is the only
+        # case in which this test may skip: every other rendering problem is
+        # a real failure.
+        if QGuiApplication.platformName().lower() == "offscreen":
             pytest.skip(
-                "VTK cannot create an OpenGL context for the Qt offscreen "
-                f"render window: {type(exc).__name__}: {exc}"
+                "Qt offscreen platform does not support QOpenGLWidget "
+                "('QOpenGLWidget is not supported on this platform.'); "
+                "run this test with a display or xvfb to exercise rendering"
             )
-        if frame is None or frame.size == 0 or not np.any(frame):
-            pytest.skip(
-                "VTK returned an empty/blank frame for the Qt offscreen render "
-                "window (QOpenGLWidget is not supported by the offscreen "
-                "platform); the GUI needs manual verification"
-            )
+
+        frame = view.plotter.screenshot(return_img=True)
+        assert frame is not None
+        assert frame.ndim == 3
+        assert frame.shape[2] >= 3
+        assert frame.size > 0
+        assert float(frame.std()) > 0.0, "screenshot is uniformly blank"
+
+        background = frame[0, 0, :3].astype(np.float64)
+        deltas = np.linalg.norm(
+            frame[:, :, :3].astype(np.float64) - background, axis=2
+        )
+        assert np.any(deltas > 20.0), "screenshot contains no rendered scene"
     finally:
         view.plotter.close()
