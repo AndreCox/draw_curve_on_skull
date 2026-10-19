@@ -30,7 +30,14 @@ class SkullMesh:
         """Load a triangular STL file. PyVista is imported lazily."""
         import pyvista as pv
 
-        surface = pv.read(str(path))
+        try:
+            surface = pv.read(str(path))
+        except FileNotFoundError:
+            raise
+        except (RuntimeError, ValueError) as exc:
+            raise ValueError(f"could not read STL file: {exc}") from exc
+        if surface.n_points == 0 or surface.n_cells == 0:
+            raise ValueError("STL file contains no triangles")
         try:
             faces = np.asarray(surface.regular_faces, dtype=np.int64)
         except (AttributeError, ValueError) as exc:

@@ -19,6 +19,11 @@ _BURR_LABEL_COLOR = "#990099"
 _CURVE_COLOR = "blue"
 _END_COLOR = "red"
 
+# Leave this much framing margin around the curve-only screenshot so the
+# "Burr hole" and "End" labels are not clipped at the viewport edge. PyVista
+# zooms out for factors below 1.
+_CURVE_ONLY_ZOOM = 0.9
+
 
 class SkullView(QWidget):
     """Widget embedding the interactive PyVista scene.
@@ -33,7 +38,13 @@ class SkullView(QWidget):
         self._curve_points: np.ndarray | None = None
         self._mesh_visible = True
 
-        self.plotter = QtInteractor(parent=self, multi_samples=8)
+        # Force an interactor even when PYVISTA_OFF_SCREEN is set: the Qt
+        # view is always interactive, and MainWindow wires its pointer
+        # observers to ``plotter.iren``, which PyVistaQt leaves as None for
+        # off-screen plotters.
+        self.plotter = QtInteractor(
+            parent=self, multi_samples=8, off_screen=False
+        )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.plotter.interactor)
@@ -49,6 +60,11 @@ class SkullView(QWidget):
         cube_axes = getattr(self.plotter.renderer, "cube_axes_actor", None)
         if cube_axes is not None:
             cube_axes.SetPickable(False)
+        # ``add_axes`` also registers an internal border actor when an
+        # interactor is present; sweep the renderer so the (future) skull
+        # actor stays the only pickable one.
+        for actor in self.plotter.renderer.actors.values():
+            actor.SetPickable(False)
 
     def set_mesh(self, mesh: SkullMesh) -> None:
         """Add or replace the skull surface."""
@@ -260,6 +276,7 @@ class SkullView(QWidget):
                 end_label.SetPickable(False)
 
             self.plotter.reset_camera()
+            self.plotter.camera.zoom(_CURVE_ONLY_ZOOM)
             self.plotter.screenshot(str(path), scale=2)
         finally:
             # Restore the skull before recomputing bounds so the grid expands

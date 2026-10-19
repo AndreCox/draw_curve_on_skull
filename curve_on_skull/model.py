@@ -44,6 +44,25 @@ def is_click(
     return math.dist(press_xy, release_xy) <= max_distance_px
 
 
+# A click may drift up to this many logical pixels between press and release.
+CLICK_TOLERANCE_LOGICAL_PX = 4.0
+
+
+def device_pixel_tolerance(
+    logical_px: float, device_pixel_ratio: float
+) -> float:
+    """Return the tolerance ``logical_px`` in device pixels.
+
+    VTK reports pointer event positions in device pixels, so a tolerance
+    expressed in logical pixels must be multiplied by the widget's
+    device-pixel ratio (``QWidget.devicePixelRatioF()``) before comparing
+    it with those positions; otherwise HiDPI clicks are rejected as drags.
+    """
+    if device_pixel_ratio <= 0.0:
+        raise ValueError("device_pixel_ratio must be positive")
+    return logical_px * device_pixel_ratio
+
+
 class CurveSession:
     """Own the clicked points, fitted curve, and current interaction mode."""
 

@@ -5,6 +5,7 @@ from curve_on_skull.geometry import SkullMesh
 from curve_on_skull.model import (
     CurveSession,
     Mode,
+    device_pixel_tolerance,
     is_click,
     nearest_point_index,
 )
@@ -24,6 +25,25 @@ def make_session():
 def test_is_click_distinguishes_drag():
     assert is_click((100, 100), (102, 101))
     assert not is_click((100, 100), (140, 100))
+
+
+def test_device_pixel_tolerance_scales_logical_pixels():
+    assert device_pixel_tolerance(4.0, 1.0) == pytest.approx(4.0)
+    assert device_pixel_tolerance(4.0, 2.0) == pytest.approx(8.0)
+    assert device_pixel_tolerance(4.0, 1.5) == pytest.approx(6.0)
+
+
+def test_device_pixel_tolerance_keeps_twitch_a_click_on_hidpi():
+    tolerance = device_pixel_tolerance(4.0, 2.0)
+    press, release = (100.0, 100.0), (107.0, 100.0)
+    # 7 device pixels on a dpr=2 display is only 3.5 logical pixels.
+    assert is_click(press, release, max_distance_px=tolerance)
+    assert not is_click(press, release)
+
+
+def test_device_pixel_tolerance_rejects_nonpositive_ratio():
+    with pytest.raises(ValueError, match="positive"):
+        device_pixel_tolerance(4.0, 0.0)
 
 
 def test_nearest_point_index_returns_none_for_empty():

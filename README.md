@@ -87,8 +87,9 @@ Notes:
 
 - The first clicked point is the burr hole: it is magenta in the scene and
   marked `(BH)` and listed first in the sidebar.
-- A click only counts when the release is within 4 px of the press; left-drag
-  rotation never adds points.
+- A click only counts when the release is within 4 logical pixels of the
+  press, scaled by the display's device-pixel ratio on HiDPI screens;
+  left-drag rotation never adds points.
 - Clicking off the bone adds nothing and shows `Missed the skull — click on
   the surface.` in the status bar.
 
@@ -130,7 +131,7 @@ overwritten). The folder contains:
 | File | Content |
 | --- | --- |
 | `fig_curve_on_skull.png` | Scene screenshot: skull, clicked points (burr hole in magenta) and the fitted curve |
-| `fig_curve_only.png` | The curve alone at 2x scale, with an "End" marker |
+| `fig_curve_only.png` | The curve alone at 2x scale with framing margin, the "Burr hole" and "End" labels, and a red end marker |
 | `fig_drawing_window.png` | Screenshot of the whole application window |
 | `curve_3d.csv` | `s_mm,X_mm,Y_mm,Z_mm` of the 400 curve samples |
 | `clicked_points.csv` | `X,Y,Z` of the clicked points |

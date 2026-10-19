@@ -155,6 +155,47 @@ def test_save_curve_only_requires_curve(view_and_mesh, tmp_path):
     assert not path.exists()
 
 
+def test_plotter_keeps_an_interactor_with_off_screen_env(view_and_mesh):
+    view, _mesh = view_and_mesh
+    # PYVISTA_OFF_SCREEN is set for the whole test session; the Qt view must
+    # still create an interactor so pointer observers can be wired.
+    assert view.plotter.iren is not None
+
+
+def test_save_curve_only_zooms_out_before_screenshot(
+    view_and_mesh, tmp_path, monkeypatch
+):
+    view, mesh = view_and_mesh
+    points = _points()
+    fit = _fit()
+    view.set_mesh(mesh)
+    view.set_points(points)
+    view.set_curve(fit, points)
+
+    from pyvista.plotting.camera import Camera
+
+    original_zoom = Camera.zoom
+    events: list[tuple[str, object]] = []
+
+    def spy_zoom(self, value):
+        events.append(("zoom", value))
+        return original_zoom(self, value)
+
+    monkeypatch.setattr(Camera, "zoom", spy_zoom)
+
+    def fake_screenshot(*args, **kwargs):
+        events.append(("screenshot", None))
+
+    view.plotter.screenshot = fake_screenshot
+
+    view.save_curve_only(tmp_path / "curve_only.png")
+
+    # The framing margin must be applied after reset_camera and before the
+    # screenshot, otherwise the End/Burr hole labels are clipped away.
+    assert [name for name, _ in events] == ["zoom", "screenshot"]
+    assert events[0][1] == pytest.approx(0.9)
+
+
 def test_save_curve_only_failure_restores_state(view_and_mesh, tmp_path):
     view, mesh = view_and_mesh
     points = _points()

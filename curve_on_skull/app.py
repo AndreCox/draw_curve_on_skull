@@ -27,7 +27,13 @@ from vtkmodules.vtkRenderingCore import vtkCellPicker
 
 from .export import create_result_dir, save_camera, save_curve_data
 from .geometry import CurveFit, SkullMesh
-from .model import CurveSession, Mode, is_click
+from .model import (
+    CLICK_TOLERANCE_LOGICAL_PX,
+    CurveSession,
+    Mode,
+    device_pixel_tolerance,
+    is_click,
+)
 from .view import SkullView
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -223,6 +229,12 @@ class MainWindow(QMainWindow):
 
     def _wire_observers(self) -> None:
         interactor = self.view.plotter.iren
+        if interactor is None:
+            raise RuntimeError(
+                "The scene has no interactor (plotter.iren is None), so "
+                "pointer events cannot be received. Create the view with "
+                "off_screen=False."
+            )
         self._observer_ids = [
             interactor.add_observer(
                 "LeftButtonPressEvent", self._on_left_press
@@ -265,7 +277,9 @@ class MainWindow(QMainWindow):
         if press_xy is None:
             return
         release_xy = self._event_xy()
-        if not is_click(press_xy, release_xy):
+        if not is_click(
+            press_xy, release_xy, max_distance_px=self._click_tolerance()
+        ):
             return
         self._handle_left_click(*release_xy)
 
@@ -278,10 +292,18 @@ class MainWindow(QMainWindow):
         if press_xy is None:
             return
         release_xy = self._event_xy()
-        if not is_click(press_xy, release_xy):
+        if not is_click(
+            press_xy, release_xy, max_distance_px=self._click_tolerance()
+        ):
             return
         if self.session.mode is Mode.DRAW:
             self._finish_drawing()
+
+    def _click_tolerance(self) -> float:
+        """Click tolerance in device pixels for the current display."""
+        return device_pixel_tolerance(
+            CLICK_TOLERANCE_LOGICAL_PX, self.view.devicePixelRatioF()
+        )
 
     def _event_xy(self) -> tuple[float, float]:
         x, y = self.view.plotter.iren.get_event_position()

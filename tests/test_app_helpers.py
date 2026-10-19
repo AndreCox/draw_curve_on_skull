@@ -1,13 +1,16 @@
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("PYVISTA_OFF_SCREEN", "true")
 
 from curve_on_skull.app import (  # noqa: E402
     MISS_MESSAGE,
+    MainWindow,
     format_point_row,
     handle_pick,
     parse_args,
@@ -113,3 +116,50 @@ def test_delete_mode_removes_nearest_and_returns_to_idle():
     assert result.message == "Point 2 deleted."
     assert len(session.points) == 1
     assert session.mode is Mode.IDLE
+
+
+def test_draw_mode_add_branch_appends_picked_points():
+    session = make_session()
+    session.start_drawing()
+
+    first = handle_pick(session, np.array([2.0, 5.0, 0.0]))
+    second = handle_pick(session, np.array([4.0, 5.0, 0.0]))
+
+    assert first.changed is True
+    assert first.ended is False
+    assert first.message == "Point 1 added."
+    assert second.changed is True
+    assert second.ended is False
+    assert second.message == "Point 2 added."
+    assert session.mode is Mode.DRAW
+    assert len(session.points) == 2
+    np.testing.assert_allclose(session.points[0], [2.0, 5.0, 0.0])
+    np.testing.assert_allclose(session.points[1], [4.0, 5.0, 0.0])
+
+
+def test_wire_observers_requires_an_interactor():
+    window = SimpleNamespace(
+        view=SimpleNamespace(plotter=SimpleNamespace(iren=None))
+    )
+
+    with pytest.raises(RuntimeError, match="interactor"):
+        MainWindow._wire_observers(window)
+
+
+def test_main_window_wires_pointers_with_off_screen_env(tmp_path):
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+
+    session = make_session()
+    window = MainWindow(
+        session.mesh, tmp_path / "skull.stl", tmp_path / "results"
+    )
+    try:
+        # PYVISTA_OFF_SCREEN is set to "true" for the whole test session and
+        # used to leave plotter.iren as None, crashing MainWindow startup.
+        assert window.view.plotter.iren is not None
+        assert len(window._observer_ids) == 4
+    finally:
+        window.close()
