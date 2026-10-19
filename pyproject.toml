@@ -1,0 +1,21 @@
+[project]
+name = "draw-curve-on-skull"
+version = "0.1.0"
+description = "Interactive curve drawing on a skull STL"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "pyvista>=0.49",
+    "pyvistaqt>=0.13",
+    "PyQt6>=6.7",
+]
+
+[project.scripts]
+draw-curve-on-skull = "curve_on_skull.app:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
