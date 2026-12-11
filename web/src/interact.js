@@ -14,13 +14,16 @@
  *  - The skull STL is a thin shell with small holes. chooseSurfaceHit()
  *    classifies the first hit, and hole entries are shrink-wrapped back
  *    onto the nearest mesh surface (centroid kd-tree projection), so the
- *    pen never clips through to the inner or far wall.
+ *    pen never clips through to the inner or far wall. Rays that miss
+ *    entirely fall back to nearestSurfaceOnRay(): a near-miss within
+ *    NEAR_MISS_SNAP_MM snaps to the closest surface point.
  */
 
 import * as THREE from "three";
 import { Mode } from "./session.js";
 import { projectPointToMesh } from "./geometry.js";
 import { chooseSurfaceHit } from "./pickfilter.js";
+import { nearestSurfaceOnRay } from "./nearmiss.js";
 
 export const CLICK_TOLERANCE_LOGICAL_PX = 4.0;
 
@@ -64,7 +67,8 @@ export class Interactor {
 
   /**
    * Shrink-wrapped surface point under the pointer.
-   * Returns { point: [x,y,z], snapped: boolean } | null (ray missed skull).
+   * Returns { point: [x,y,z], snap: null | "hole" | "near" } | null when
+   * even the near-miss fallback finds nothing close to the skull.
    */
   _pickSurface(event) {
     const mesh = this.viewer.skullMesh;
@@ -78,17 +82,46 @@ export class Interactor {
     );
     this._raycaster.setFromCamera(this._pointer, this.viewer.camera);
     const hits = this._raycaster.intersectObject(mesh, false);
-    if (hits.length === 0) return null;
+    if (hits.length === 0) {
+      // Near-miss shrink-wrap: the ray passed close to the skull (just off
+      // the silhouette, or through a hole too small to hit) — snap to the
+      // nearest surface point within NEAR_MISS_SNAP_MM so the pen stays
+      // on the skull. The hover ghost shows the snap before the click.
+      const b = this.viewer.bounds;
+      const near =
+        b && this.session.mesh
+          ? nearestSurfaceOnRay(
+              {
+                origin: [
+                  this._raycaster.ray.origin.x,
+                  this._raycaster.ray.origin.y,
+                  this._raycaster.ray.origin.z,
+                ],
+                direction: [
+                  this._raycaster.ray.direction.x,
+                  this._raycaster.ray.direction.y,
+                  this._raycaster.ray.direction.z,
+                ],
+              },
+              this.session.mesh,
+              {
+                min: [b.min.x, b.min.y, b.min.z],
+                max: [b.max.x, b.max.y, b.max.z],
+              }
+            )
+          : null;
+      return near ? { point: near.point, snap: "near" } : null;
+    }
     const mapped = hits.map((h) => ({ point: h.point, normal: this._facetNormal(h) }));
     const chosen = chooseSurfaceHit(mapped, this._raycaster.ray.direction);
     if (!chosen) return null;
     const entry = [chosen.point.x, chosen.point.y, chosen.point.z];
-    if (chosen.frontFace) return { point: entry, snapped: false };
+    if (chosen.frontFace) return { point: entry, snap: null };
     // Ray entered through a hole: snap the entry point onto the nearest
     // mesh surface (centroid kd-tree + edge clamp) so the pen stays on the
     // near side instead of landing on the inner/far wall.
-    if (!this.session.mesh) return { point: entry, snapped: false };
-    return { point: projectPointToMesh(entry, this.session.mesh), snapped: true };
+    if (!this.session.mesh) return { point: entry, snap: null };
+    return { point: projectPointToMesh(entry, this.session.mesh), snap: "hole" };
   }
 
   // ---------- pointer events ----------
@@ -121,10 +154,13 @@ export class Interactor {
     }
     const p = surf.point;
     if (mode === Mode.DRAW) {
-      this.session.addPoint(
-        p,
-        surf.snapped ? "Snapped to the near surface (ray passed through a hole)." : ""
-      );
+      const note =
+        surf.snap === "hole"
+          ? "Snapped to the near surface (ray passed through a hole)."
+          : surf.snap === "near"
+            ? "Snapped to the nearest surface (click was just off the skull)."
+            : "";
+      this.session.addPoint(p, note);
     } else if (mode === Mode.MOVE) {
       const i = this.session.nearestPointIndex(p);
       if (i >= 0) this.session.movePoint(i, p);
@@ -154,10 +190,10 @@ export class Interactor {
     this.lastHit = surf ? surf.point : null;
     const mode = this.session.mode;
     if (mode === Mode.DRAW) {
-      this.viewer.setHover(surf ? surf.point : null, surf ? surf.snapped : false);
+      this.viewer.setHover(surf ? surf.point : null, surf ? surf.snap : null);
       this.viewer.setHighlight(null, this.session.points);
     } else if (mode === Mode.MOVE || mode === Mode.DELETE) {
-      this.viewer.setHover(null, false);
+      this.viewer.setHover(null, null);
       if (surf) {
         const i = this.session.nearestPointIndex(surf.point);
         this.viewer.setHighlight(i >= 0 ? i : null, this.session.points);
@@ -171,7 +207,7 @@ export class Interactor {
 
   _clearHover() {
     this.lastHit = null;
-    this.viewer.setHover(null, false);
+    this.viewer.setHover(null, null);
     this.viewer.setHighlight(null, this.session.points);
   }
 

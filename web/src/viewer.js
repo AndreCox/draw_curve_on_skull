@@ -111,6 +111,10 @@ export class Viewer {
 
     this._resizeObserver = new ResizeObserver(() => this._resize());
     this._resizeObserver.observe(container);
+    // Backup: some headless/embedded contexts miss RO notifications on
+    // viewport emulation; a window listener keeps the canvas in sync.
+    this._onWindowResize = () => this._resize();
+    window.addEventListener("resize", this._onWindowResize);
     this._resize();
   }
 
@@ -269,11 +273,13 @@ export class Viewer {
     this.curveGroup.add(endLabel);
   }
 
-  /** Hover ghost at surface point [x,y,z]; amber tint = shrink-wrap snap (hole entry). */
-  setHover(point, snapped) {
+  /** Hover ghost at surface point [x,y,z]; tint by snap reason: null white, "hole" amber, "near" cyan. */
+  setHover(point, snap) {
     if (point) {
       this._ghost.position.set(point[0], point[1], point[2]);
-      this._ghost.material.color.setHex(snapped ? 0xffb300 : 0xffffff);
+      this._ghost.material.color.setHex(
+        snap === "hole" ? 0xffb300 : snap === "near" ? 0x33ccff : 0xffffff
+      );
       this._ghost.visible = true;
     } else {
       this._ghost.visible = false;
@@ -336,6 +342,7 @@ export class Viewer {
   dispose() {
     if (this._raf) cancelAnimationFrame(this._raf);
     this._resizeObserver.disconnect();
+    window.removeEventListener("resize", this._onWindowResize);
     this.controls.dispose();
     this.scene.traverse((o) => {
       if (o.geometry) o.geometry.dispose();

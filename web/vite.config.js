@@ -14,5 +14,20 @@ export default defineConfig({
   },
   build: {
     sourcemap: true,
+    rollupOptions: {
+      output: {
+        // Split heavy vendor code out of the app chunk (better caching,
+        // keeps the app bundle small).
+        manualChunks(id) {
+          if (id.includes("node_modules/three")) return "three";
+          if (
+            id.includes("node_modules/react") ||
+            id.includes("node_modules/scheduler")
+          )
+            return "react";
+          return null;
+        },
+      },
+    },
   },
 });
