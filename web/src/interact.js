@@ -1,0 +1,187 @@
+/**
+ * Pointer interaction: shrink-wrap raycast picking against the skull mesh
+ * only (all overlays are ignored, like the Python tool's pickable=False
+ * actors), click-vs-drag discrimination, hover ghost / nearest-point
+ * highlight and mode dispatch into the CurveSession.
+ *
+ * Click tolerance mirrors model.py: a press/release pair counts as a click
+ * when the pointer moved at most CLICK_TOLERANCE_LOGICAL_PX (CSS px).
+ *
+ * Picking notes:
+ *  - camera.updateMatrixWorld() runs before every pick: the render loop is
+ *    rAF-driven and can be throttled (background tab, headless browser),
+ *    and a stale camera matrix would send rays in the wrong direction.
+ *  - The skull STL is a thin shell with small holes. chooseSurfaceHit()
+ *    classifies the first hit, and hole entries are shrink-wrapped back
+ *    onto the nearest mesh surface (centroid kd-tree projection), so the
+ *    pen never clips through to the inner or far wall.
+ */
+
+import * as THREE from "three";
+import { Mode } from "./session.js";
+import { projectPointToMesh } from "./geometry.js";
+import { chooseSurfaceHit } from "./pickfilter.js";
+
+export const CLICK_TOLERANCE_LOGICAL_PX = 4.0;
+
+export class Interactor {
+  constructor({ viewer, session, onStatus }) {
+    this.viewer = viewer;
+    this.session = session;
+    this.onStatus = onStatus || (() => {});
+    this.lastHit = null; // last hover surface point [x,y,z] | null
+    this._down = null; // { x, y, button }
+    this._raycaster = new THREE.Raycaster();
+    this._pointer = new THREE.Vector2();
+    this._hoverPending = null;
+    this._hoverScheduled = false;
+
+    const dom = viewer.renderer.domElement;
+    dom.addEventListener("pointerdown", (e) => this._onDown(e));
+    dom.addEventListener("pointermove", (e) => this._onMove(e));
+    dom.addEventListener("pointerup", (e) => this._onUp(e));
+    dom.addEventListener("pointerleave", () => this._clearHover());
+    dom.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
+
+  // ---------- picking ----------
+
+  /** Facet normal of a hit: STL file normal preferred (winding-independent), winding fallback. */
+  _facetNormal(hit) {
+    const geo = this.viewer.skullMesh && this.viewer.skullMesh.geometry;
+    const normalAttr = geo && geo.attributes && geo.attributes.normal;
+    if (normalAttr && hit.faceIndex != null) {
+      const o = hit.faceIndex * 9; // non-indexed: 3 verts × 3 components
+      const a = normalAttr.array;
+      if (a[o] !== 0 || a[o + 1] !== 0 || a[o + 2] !== 0) {
+        return { x: a[o], y: a[o + 1], z: a[o + 2] };
+      }
+    }
+    return hit.face
+      ? { x: hit.face.normal.x, y: hit.face.normal.y, z: hit.face.normal.z }
+      : null;
+  }
+
+  /**
+   * Shrink-wrapped surface point under the pointer.
+   * Returns { point: [x,y,z], snapped: boolean } | null (ray missed skull).
+   */
+  _pickSurface(event) {
+    const mesh = this.viewer.skullMesh;
+    if (!mesh) return null;
+    // Keep camera matrices fresh even when the render loop is throttled.
+    this.viewer.camera.updateMatrixWorld();
+    const rect = this.viewer.renderer.domElement.getBoundingClientRect();
+    this._pointer.set(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this._raycaster.setFromCamera(this._pointer, this.viewer.camera);
+    const hits = this._raycaster.intersectObject(mesh, false);
+    if (hits.length === 0) return null;
+    const mapped = hits.map((h) => ({ point: h.point, normal: this._facetNormal(h) }));
+    const chosen = chooseSurfaceHit(mapped, this._raycaster.ray.direction);
+    if (!chosen) return null;
+    const entry = [chosen.point.x, chosen.point.y, chosen.point.z];
+    if (chosen.frontFace) return { point: entry, snapped: false };
+    // Ray entered through a hole: snap the entry point onto the nearest
+    // mesh surface (centroid kd-tree + edge clamp) so the pen stays on the
+    // near side instead of landing on the inner/far wall.
+    if (!this.session.mesh) return { point: entry, snapped: false };
+    return { point: projectPointToMesh(entry, this.session.mesh), snapped: true };
+  }
+
+  // ---------- pointer events ----------
+
+  _onDown(event) {
+    this._down = { x: event.clientX, y: event.clientY, button: event.button };
+  }
+
+  _onUp(event) {
+    if (!this._down) return;
+    const moved = Math.hypot(event.clientX - this._down.x, event.clientY - this._down.y);
+    const button = this._down.button;
+    this._down = null;
+    if (moved > CLICK_TOLERANCE_LOGICAL_PX) return; // orbit/pan drag, not a click
+
+    const mode = this.session.mode;
+    if (button === 2) {
+      // Right-click finishes drawing (like the Python tool); right-drag still pans.
+      if (mode === Mode.DRAW) this._finishDrawing();
+      return;
+    }
+    if (button !== 0 || mode === Mode.IDLE) return;
+
+    const surf = this._pickSurface(event);
+    if (!surf) {
+      if (mode === Mode.DRAW) this.onStatus("Click on the skull to place a point.");
+      else if (mode === Mode.MOVE) this.onStatus("Click on the skull near the point you want to move.");
+      else if (mode === Mode.DELETE) this.onStatus("Click on the skull near the point you want to delete.");
+      return;
+    }
+    const p = surf.point;
+    if (mode === Mode.DRAW) {
+      this.session.addPoint(
+        p,
+        surf.snapped ? "Snapped to the near surface (ray passed through a hole)." : ""
+      );
+    } else if (mode === Mode.MOVE) {
+      const i = this.session.nearestPointIndex(p);
+      if (i >= 0) this.session.movePoint(i, p);
+      else this.onStatus("No points yet — draw some first.");
+    } else if (mode === Mode.DELETE) {
+      const i = this.session.nearestPointIndex(p);
+      if (i >= 0) this.session.deletePoint(i);
+      else this.onStatus("No points to delete.");
+    }
+  }
+
+  _onMove(event) {
+    if (this._down) return; // dragging: orbit/pan owns the pointer
+    this._hoverPending = { clientX: event.clientX, clientY: event.clientY };
+    if (this._hoverScheduled) return;
+    this._hoverScheduled = true;
+    // Throttle hover raycasts to one per animation frame.
+    requestAnimationFrame(() => {
+      this._hoverScheduled = false;
+      if (this._hoverPending) this._hover(this._hoverPending);
+      this._hoverPending = null;
+    });
+  }
+
+  _hover(event) {
+    const surf = this._pickSurface(event);
+    this.lastHit = surf ? surf.point : null;
+    const mode = this.session.mode;
+    if (mode === Mode.DRAW) {
+      this.viewer.setHover(surf ? surf.point : null, surf ? surf.snapped : false);
+      this.viewer.setHighlight(null, this.session.points);
+    } else if (mode === Mode.MOVE || mode === Mode.DELETE) {
+      this.viewer.setHover(null, false);
+      if (surf) {
+        const i = this.session.nearestPointIndex(surf.point);
+        this.viewer.setHighlight(i >= 0 ? i : null, this.session.points);
+      } else {
+        this.viewer.setHighlight(null, this.session.points);
+      }
+    } else {
+      this._clearHover();
+    }
+  }
+
+  _clearHover() {
+    this.lastHit = null;
+    this.viewer.setHover(null, false);
+    this.viewer.setHighlight(null, this.session.points);
+  }
+
+  _finishDrawing() {
+    this.session.setMode(Mode.IDLE);
+    if (this.session.points.length >= 2) {
+      // Usability upgrade: fitting immediately after the last click.
+      this.session.showCurve();
+    } else {
+      this.onStatus("Drawing finished — a curve needs at least 2 distinct points.");
+    }
+  }
+}

@@ -1,0 +1,42 @@
+@import "tailwindcss";
+
+@theme {
+  --color-chrome: #171a21;
+  --color-panel: #1f242e;
+  --color-panel2: #262c38;
+  --color-line: #333b4a;
+  --color-ink: #e8ebf0;
+  --color-dim: #9aa3b2;
+  --color-accent: #2b6cff;
+  --color-viewport: #f6f6f4;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-chrome);
+  color: var(--color-ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+canvas {
+  display: block;
+}
+
+/* Slim scrollbars for the point list. */
+.thin-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-line);
+  border-radius: 4px;
+}
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}

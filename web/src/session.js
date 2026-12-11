@@ -1,0 +1,225 @@
+/**
+ * CurveSession — the editing state machine for drawing curves on the skull.
+ *
+ * Web port of curve_on_skull/model.py with the same modes (IDLE / DRAW /
+ * MOVE / DELETE) and the same fit semantics (the 0.1 mm consecutive-dedup
+ * happens inside geometry.fitCurve, exactly like the Python core, so raw
+ * clicks are kept verbatim for clicked_points.csv).
+ *
+ * Usability upgrades over the Python tool:
+ *   - full operation undo (add / move / delete / clear), not just last point
+ *   - automatic refit when an already-visible curve is edited
+ *   - a message queue the UI renders in the status bar
+ *   - a version counter + unsubscribe-able onChange for React bridges
+ *
+ * Pure logic — no three.js, no DOM — so it is unit-testable in node.
+ */
+
+import { fitCurve } from "./geometry.js";
+
+export const Mode = Object.freeze({
+  IDLE: "idle",
+  DRAW: "draw",
+  MOVE: "move",
+  DELETE: "delete",
+});
+
+export class CurveSession {
+  /** @param {object|null} mesh working mesh from geometry.meshFromStlGeometry() */
+  constructor(mesh = null) {
+    this.mesh = mesh;
+    this.points = []; // [[x,y,z], ...] raw clicks in mm (duplicates kept, like Python)
+    this.mode = Mode.IDLE;
+    this.curveVisible = false;
+    this.fit = null; // { points, sMm, lengthMm } | null
+    this.undoStack = [];
+    this.message = null; // transient status text; UI consumes via takeMessage()
+    this.version = 0; // bumped on every _emit (React useSyncExternalStore snapshot)
+    this._listeners = [];
+  }
+
+  /** Subscribe; returns an unsubscribe function. */
+  onChange(fn) {
+    this._listeners.push(fn);
+    return () => {
+      this._listeners = this._listeners.filter((f) => f !== fn);
+    };
+  }
+
+  _emit() {
+    this.version++;
+    for (const fn of [...this._listeners]) fn(this);
+  }
+
+  setMesh(mesh) {
+    this.mesh = mesh;
+    this._refitIfVisible();
+    this._emit();
+  }
+
+  setMode(mode) {
+    if (!Object.values(Mode).includes(mode)) throw new Error(`unknown mode: ${mode}`);
+    this.mode = mode;
+    this._emit();
+  }
+
+  // ---------- editing ----------
+
+  /** @param {number[]} p [x,y,z] in mm. @param {string} note optional extra status text. */
+  addPoint(p, note = "") {
+    this._pushUndo({ type: "add", index: this.points.length });
+    this.points.push([p[0], p[1], p[2]]);
+    this._afterEdit(`Point ${this.points.length} added.${note ? ` ${note}` : ""}`);
+  }
+
+  movePoint(index, p) {
+    if (index < 0 || index >= this.points.length) return;
+    const old = this.points[index];
+    this._pushUndo({ type: "move", index, old });
+    this.points[index] = [p[0], p[1], p[2]];
+    this._afterEdit(`Point ${index + 1} moved.`);
+  }
+
+  deletePoint(index) {
+    if (index < 0 || index >= this.points.length) return;
+    const point = this.points[index];
+    this._pushUndo({ type: "delete", index, point });
+    this.points.splice(index, 1);
+    this._afterEdit(`Point ${index + 1} deleted.`);
+  }
+
+  clearPoints() {
+    if (this.points.length === 0) {
+      this.message = "Nothing to clear.";
+      this._emit();
+      return;
+    }
+    this._pushUndo({ type: "clear", points: this.points.map((p) => [...p]) });
+    this.points = [];
+    this._afterEdit("All points cleared.");
+  }
+
+  /** Index of the point nearest to p (3D distance, mm), or -1. */
+  nearestPointIndex(p) {
+    let best = -1;
+    let bestD = Infinity;
+    for (let i = 0; i < this.points.length; i++) {
+      const q = this.points[i];
+      const d =
+        (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  undo() {
+    const op = this.undoStack.pop();
+    if (!op) {
+      this.message = "Nothing to undo.";
+      this._emit();
+      return false;
+    }
+    if (op.type === "add") this.points.splice(op.index, 1);
+    else if (op.type === "move") this.points[op.index] = op.old;
+    else if (op.type === "delete") this.points.splice(op.index, 0, op.point);
+    else if (op.type === "clear") this.points = op.points;
+    this._afterEdit("Undone.");
+    return true;
+  }
+
+  canUndo() {
+    return this.undoStack.length > 0;
+  }
+
+  // ---------- curve ----------
+
+  /** Fit and show the curve. Returns true on success. */
+  showCurve() {
+    if (!this.mesh) {
+      this.message = "Load a skull STL first.";
+      this._emit();
+      return false;
+    }
+    try {
+      this.fit = fitCurve(this.points, this.mesh);
+      this.curveVisible = true;
+      this.message = `Curve fitted: L = ${this.fit.lengthMm.toFixed(2)} mm.`;
+    } catch (err) {
+      this.fit = null;
+      this.curveVisible = false;
+      this.message = friendlyFitError(err);
+    }
+    this._emit();
+    return this.curveVisible;
+  }
+
+  hideCurve() {
+    this.curveVisible = false;
+    this._emit();
+  }
+
+  toggleCurve() {
+    if (this.curveVisible) this.hideCurve();
+    else this.showCurve();
+  }
+
+  /**
+   * Fit for saving even when the curve is not on screen (the Python tool
+   * refits on save). Returns the fit or null with a status message.
+   */
+  fitForSave() {
+    if (!this.mesh) {
+      this.message = "Load a skull STL first.";
+      this._emit();
+      return null;
+    }
+    try {
+      return fitCurve(this.points, this.mesh);
+    } catch {
+      this.message = "Need at least 2 distinct points to save.";
+      this._emit();
+      return null;
+    }
+  }
+
+  // ---------- internals ----------
+
+  _pushUndo(op) {
+    this.undoStack.push(op);
+  }
+
+  _afterEdit(msg) {
+    this.message = msg;
+    this._refitIfVisible();
+    this._emit();
+  }
+
+  _refitIfVisible() {
+    if (!this.curveVisible || !this.mesh) return;
+    try {
+      this.fit = fitCurve(this.points, this.mesh);
+    } catch {
+      this.fit = null;
+      this.curveVisible = false;
+      const warn = "Curve hidden — need at least 2 distinct points.";
+      this.message = this.message ? `${this.message} ${warn}` : warn;
+    }
+  }
+
+  takeMessage() {
+    const m = this.message;
+    this.message = null;
+    return m;
+  }
+}
+
+export function friendlyFitError(err) {
+  const msg = String(err && err.message ? err.message : err);
+  if (msg.includes("at least 2 unique points")) {
+    return "Need at least 2 distinct points.";
+  }
+  return msg;
+}

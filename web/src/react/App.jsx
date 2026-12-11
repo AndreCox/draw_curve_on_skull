@@ -1,0 +1,186 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import { CurveSession, Mode } from "../session.js";
+import { meshFromStlGeometry } from "../geometry.js";
+import { Interactor } from "../interact.js";
+import { saveBundle } from "./saveflow.js";
+import { useSessionVersion } from "./hooks.js";
+import Toolbar from "./components/Toolbar.jsx";
+import Sidebar from "./components/Sidebar.jsx";
+import StatusBar from "./components/StatusBar.jsx";
+import Viewport from "./components/Viewport.jsx";
+
+/**
+ * App shell: owns the CurveSession (framework-free state machine) and the
+ * imperative three.js layer ({viewer, interactor}), wires them to React
+ * components, and handles STL loading, saving and keyboard shortcuts.
+ */
+export default function App() {
+  const session = useMemo(() => new CurveSession(), []);
+  const version = useSessionVersion(session);
+
+  const [app, setApp] = useState(null); // { viewer, interactor }
+  const [status, setStatus] = useState("Starting…");
+  const [stlName, setStlName] = useState(null);
+  const [skullInfo, setSkullInfo] = useState("No STL loaded.");
+  const [loading, setLoading] = useState(true);
+  const [loaderText, setLoaderText] = useState("Loading skull…");
+
+  const appRef = useRef(null);
+  appRef.current = app;
+  const usedNames = useMemo(() => new Set(), []);
+
+  // Surface session messages in the status bar.
+  useEffect(() => {
+    const msg = session.takeMessage();
+    if (msg) setStatus(msg);
+  }, [version, session]);
+
+  // Mirror session state into the imperative three.js viewer.
+  useEffect(() => {
+    if (!app) return;
+    app.viewer.setPoints(session.points);
+    app.viewer.setCurve(session.fit, session.curveVisible, session.mesh);
+  }, [version, app, session]);
+
+  const loadStlBuffer = useCallback(
+    async (buffer, name) => {
+      const a = appRef.current;
+      if (!a) return;
+      setLoading(true);
+      setLoaderText(`Loading ${name}…`);
+      // Let the loader paint before the (heavy) parse blocks the thread.
+      await new Promise((r) => setTimeout(r, 0));
+      try {
+        const geometry = new STLLoader().parse(buffer);
+        const { nFacets } = a.viewer.loadSkull(geometry, name);
+        session.setMesh(meshFromStlGeometry(geometry));
+        setStlName(name);
+        setSkullInfo(`${name} — ${nFacets.toLocaleString()} triangles`);
+        setLoading(false);
+        setStatus(
+          `Loaded ${name} (${nFacets.toLocaleString()} triangles). Press Draw to start.`
+        );
+      } catch (err) {
+        setLoaderText(`Could not parse ${name}: ${err.message}`);
+        setStatus(`Could not parse ${name}: ${err.message}`);
+      }
+    },
+    [session]
+  );
+
+  // Default skull shipped in public/data (gitignored; see web/README.md).
+  useEffect(() => {
+    if (!app) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("data/skull.stl");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = await res.arrayBuffer();
+        if (cancelled) return;
+        await loadStlBuffer(buf, "skull.stl");
+      } catch {
+        if (!cancelled) {
+          setLoaderText(
+            "No default skull found at public/data/skull.stl — load an STL file to begin."
+          );
+          setStatus("No default skull found — use Load STL… to open a file.");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [app, loadStlBuffer]);
+
+  const save = useCallback(() => {
+    const a = appRef.current;
+    if (!a) return;
+    try {
+      const zipName = saveBundle({
+        session,
+        viewer: a.viewer,
+        stlName,
+        usedNames,
+      });
+      setStatus(
+        `Saved ${zipName}.zip (curve_3d.csv, clicked_points.csv, curve.mat, camera.json + 2 PNGs).`
+      );
+    } catch (err) {
+      setStatus(err.message || `Save failed: ${err.message}`);
+    }
+  }, [session, stlName, usedNames]);
+
+  // Keyboard shortcuts (mirrors the Python app).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.target instanceof HTMLElement && e.target.matches("input, textarea, select")) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        save();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      switch (e.key) {
+        case "z":
+        case "Z":
+          session.undo();
+          break;
+        case "Enter":
+          session.toggleCurve();
+          break;
+        case "Delete":
+        case "Backspace": {
+          e.preventDefault();
+          const a = appRef.current;
+          const pts = session.points;
+          const target =
+            a?.interactor.lastHit ?? (pts.length ? pts[pts.length - 1] : null);
+          if (target) {
+            const i = session.nearestPointIndex(target);
+            if (i >= 0) session.deletePoint(i);
+          } else {
+            setStatus("No point to delete.");
+          }
+          break;
+        }
+        case "Escape":
+          session.setMode(Mode.IDLE);
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [session, save]);
+
+  // Debug/test hook (used by the browser E2E harness).
+  useEffect(() => {
+    if (app) window.__app = { ...app, session, save };
+  }, [app, session, save]);
+
+  return (
+    <div className="flex h-full flex-col bg-chrome text-ink">
+      <Toolbar
+        session={session}
+        app={app}
+        onSave={save}
+        onLoadStlBuffer={loadStlBuffer}
+      />
+      <div className="flex min-h-0 flex-1">
+        <Viewport
+          session={session}
+          onApp={setApp}
+          onStatus={setStatus}
+          loading={loading}
+          loaderText={loaderText}
+          onLoadStlBuffer={loadStlBuffer}
+        />
+        <Sidebar session={session} app={app} skullInfo={skullInfo} />
+      </div>
+      <StatusBar mode={session.mode} status={status} />
+    </div>
+  );
+}

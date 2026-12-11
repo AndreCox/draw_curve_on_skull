@@ -3,3 +3,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 results/curve_*/
+
+# Web app (Vite + React + Tailwind; see web/README.md)
+web/node_modules/
+web/dist/
+# Default skull is a copy of the repo-root STL — too big for git.
+web/public/data/*.stl
