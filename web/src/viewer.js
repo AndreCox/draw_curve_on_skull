@@ -10,6 +10,7 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { acceleratedRaycast, computeBoundsTree } from "three-mesh-bvh";
 import { surfaceNormalAt } from "./geometry.js";
 
 const SKULL_COLOR = 0xebd9bf;
@@ -157,6 +158,8 @@ export class Viewer {
   loadSkull(geometry, name) {
     if (this.skullMesh) {
       this.skullGroup.remove(this.skullMesh);
+      // Drop the BVH typed arrays with the old geometry before disposing.
+      this.skullMesh.geometry.boundsTree = null;
       this.skullMesh.geometry.dispose();
       if (this.skullMesh.material) this.skullMesh.material.dispose();
     }
@@ -170,6 +173,15 @@ export class Viewer {
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = "skull";
+    // BVH-accelerated picking: a brute-force raycast against 300k+
+    // triangles costs ~6-18 ms per hover/drag/click sample; the bounds
+    // tree cuts that to sub-millisecond. acceleratedRaycast falls back
+    // safely to three's raycast for meshes without a tree, and the tree
+    // builds once per load (masked by the loading overlay).
+    mesh.raycast = acceleratedRaycast;
+    const t0 = performance.now();
+    geometry.boundsTree = computeBoundsTree.call(geometry);
+    this.bvhBuildMs = performance.now() - t0;
     this.skullGroup.add(mesh);
     this.skullMesh = mesh;
     this.skullName = name;
