@@ -7,23 +7,29 @@ const MODE_HINTS = {
   [Mode.DELETE]: "Click near the point you want to delete.",
 };
 
-const KBD =
-  "rounded border border-line bg-panel2 px-1.5 py-px font-mono text-[0.64rem] leading-normal text-dim";
+/** Device LED per mode — green ready, amber working, red destructive. */
+const LED = {
+  [Mode.IDLE]: "bg-[#34c759] shadow-[0_0_6px_rgba(52,199,89,0.6)]",
+  [Mode.DRAW]: "bg-[#ff9f0a] shadow-[0_0_6px_rgba(255,159,10,0.5)]",
+  [Mode.MOVE]: "bg-[#ff9f0a] shadow-[0_0_6px_rgba(255,159,10,0.5)]",
+  [Mode.DELETE]: "bg-[#d32f2f] shadow-[0_0_6px_rgba(211,47,47,0.5)]",
+};
 
-/** Bottom status bar: session message + per-mode hint + shortcut chips. */
+const KBD =
+  "rounded border border-white/10 bg-white/[0.07] px-2 py-0.5 font-mono text-[0.68rem] leading-normal text-fog";
+
+/** Bottom status bar (the charcoal base): session message + hint + shortcuts. */
 export default function StatusBar({ mode, status }) {
   return (
-    <footer className="flex items-center justify-between gap-4 border-t border-line bg-chrome px-4 py-1.5 text-[0.72rem]">
+    <footer className="flex items-center justify-between gap-4 bg-charcoal px-4 py-1.5 text-[0.72rem]">
       <span className="flex min-w-0 items-center gap-2">
         <span
-          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-            mode === Mode.IDLE ? "bg-dim/50" : "bg-accent"
-          }`}
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${LED[mode] || LED[Mode.IDLE]}`}
           aria-hidden="true"
         />
-        <span className="truncate text-dim">{status}</span>
+        <span className="truncate text-fog">{status}</span>
       </span>
-      <span className="hidden shrink-0 items-center gap-4 text-dim/80 lg:flex">
+      <span className="hidden shrink-0 items-center gap-4 text-fog/85 lg:flex">
         <span className="truncate">{MODE_HINTS[mode] || ""}</span>
         <span className="flex items-center gap-1.5">
           <span className="flex items-center gap-1">
@@ -33,7 +39,7 @@ export default function StatusBar({ mode, status }) {
           </span>
           modes
           <kbd className={KBD}>Z</kbd> undo
-          <kbd className={KBD}>Ctrl+⇧+Z</kbd> redo
+          <kbd className={KBD}>Ctrl+Shift+Z</kbd> redo
           <kbd className={KBD}>Enter</kbd> curve
           <kbd className={KBD}>Ctrl+S</kbd> save
           <kbd className={KBD}>Esc</kbd> idle

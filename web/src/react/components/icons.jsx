@@ -129,12 +129,7 @@ export const InfoIcon = (p) => (
   </Icon>
 );
 
-/** Simplified cranium — brand mark. */
-export const SkullMark = (p) => (
-  <Icon {...p}>
-    <path d="M12 2.8c-4.6 0-8.2 3.4-8.2 7.8 0 2.7 1.3 4.7 3.1 6v2.4c0 .9.7 1.6 1.5 1.6h7.2c.8 0 1.5-.7 1.5-1.6v-2.4c1.8-1.3 3.1-3.3 3.1-6 0-4.4-3.6-7.8-8.2-7.8Z" />
-    <circle cx="9.2" cy="11" r="1.5" fill="currentColor" stroke="none" />
-    <circle cx="14.8" cy="11" r="1.5" fill="currentColor" stroke="none" />
-    <path d="M12 14.6 11.2 17h1.6Z" fill="currentColor" stroke="none" />
-  </Icon>
-);
+/**
+ * Brand mark: the user's logo image (web/public/brand/brand-{dark,light}.jpg),
+ * used directly by Toolbar (dark tile) and Sidebar (light chip) — no SVG twin.
+ */

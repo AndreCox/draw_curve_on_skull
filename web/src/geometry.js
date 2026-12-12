@@ -324,16 +324,6 @@ export function facetNormalAt(mesh, f) {
 }
 
 /**
- * Outward (winding-order) normal of the mesh triangle nearest to `point`.
- * Additive display helper — used to lift curve tubes slightly off the
- * surface so they do not z-fight into the mesh. The fit math never calls
- * this; existing exports/semantics are unchanged.
- */
-export function surfaceNormalAt(point, mesh) {
-  return facetNormalAt(mesh, kdNearest(mesh.tree, point));
-}
-
-/**
  * Python/MATLAB-parity fit (legacy, kept for the crosscheck reference):
  * spline through the clicks, project every sample, smooth. NOTE: this is the
  * pipeline that buried the curve inside thin shells — wide chords sag below
@@ -462,6 +452,10 @@ export function fitCurve(clickedRows, mesh, options = {}) {
   //    surface normal is the side anchor for the hug pass.
   const dense = [pts[0]];
   const anchorOf = [0];
+  // Dense indices that coincide with a click. The curve is SUPPOSED to bend
+  // at a click (it passes through it), so those corners are intentional and
+  // the untangle pass must not relax them — only mid-segment hairpins.
+  const clickIdx = new Set([0]);
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
     const b = pts[i];
@@ -474,6 +468,7 @@ export function fitCurve(clickedRows, mesh, options = {}) {
         a[2] + (b[2] - a[2]) * t,
       ]);
       anchorOf.push(t < 0.5 ? i - 1 : i);
+      if (k === n) clickIdx.add(dense.length - 1); // t=1 lands exactly on click i
     }
   }
 
@@ -547,6 +542,56 @@ export function fitCurve(clickedRows, mesh, options = {}) {
     // No wall in any direction: floating over a hole or opening — stay on
     // the chord and let the curve bridge the void taut.
     hugged[i] = bestQ !== null ? bestQ : p;
+  }
+
+  // 2b. Untangle. The hug places each dense point independently, so where a
+  //    chord runs deep (crossing the cavity) neighbouring points can land on
+  //    different walls — shooting out tens of mm and snapping back as
+  //    out-and-back hairpins that render as lumps. Relax ONLY the tangled
+  //    points toward their neighbours' midpoint so those excursions collapse,
+  //    while smooth sections stay faithful to the wall. "Tangled" = a sharp
+  //    reversal OR a segment far longer than the chord spacing (the outbound
+  //    leg of an excursion). Endpoints (the clicks) are fixed. Runs before
+  //    resampling so the arc-length resample sees an already-untangled polyline.
+  const untangleIters = options.untangleIters ?? 12;
+  const untangleLambda = options.untangleLambda ?? 0.5;
+  const UNTANGLE_CURV_RAD = 0.7; // ~40°: sharper than any real cranial curvature
+  const UNTANGLE_JUMP_MM = 6.0; // >> SUBDIV_MM chord spacing ⇒ an excursion leg
+  for (let it = 0; it < untangleIters; it++) {
+    const out = hugged.map((p) => [p[0], p[1], p[2]]);
+    let moved = false;
+    for (let i = 1; i < hugged.length - 1; i++) {
+      if (clickIdx.has(i)) continue; // intentional corner at a click: keep it
+      const a = hugged[i - 1];
+      const b = hugged[i];
+      const c = hugged[i + 1];
+      const dPrev = dist3(a, b);
+      const dNext = dist3(b, c);
+      let deflection = 0;
+      if (dPrev > 1e-9 && dNext > 1e-9) {
+        // Deflection at b: angle between the incoming (b-a) and outgoing
+        // (c-b) directions. 0 = straight ahead, ~PI = out-and-back hairpin.
+        const dot =
+          ((b[0] - a[0]) * (c[0] - b[0]) +
+            (b[1] - a[1]) * (c[1] - b[1]) +
+            (b[2] - a[2]) * (c[2] - b[2])) /
+          (dPrev * dNext);
+        deflection = Math.acos(Math.max(-1, Math.min(1, dot)));
+      }
+      const tangled =
+        deflection > UNTANGLE_CURV_RAD ||
+        dPrev > UNTANGLE_JUMP_MM ||
+        dNext > UNTANGLE_JUMP_MM;
+      if (!tangled) continue; // smooth, normal-length here: leave it alone
+      out[i] = [
+        b[0] + untangleLambda * ((a[0] + c[0]) / 2 - b[0]),
+        b[1] + untangleLambda * ((a[1] + c[1]) / 2 - b[1]),
+        b[2] + untangleLambda * ((a[2] + c[2]) / 2 - b[2]),
+      ];
+      moved = true;
+    }
+    for (let i = 0; i < hugged.length; i++) hugged[i] = out[i];
+    if (!moved) break; // fully relaxed
   }
 
   // 3. Resample to nSamples by arc length. Linear interpolation between

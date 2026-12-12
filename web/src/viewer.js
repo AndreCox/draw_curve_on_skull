@@ -11,7 +11,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { acceleratedRaycast, computeBoundsTree } from "three-mesh-bvh";
-import { surfaceNormalAt } from "./geometry.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 
 const SKULL_COLOR = 0xebd9bf;
 const POINT_COLOR = 0xffff00;
@@ -20,11 +21,13 @@ const BURR_LABEL_COLOR = "#990099";
 const CURVE_COLOR = 0x2b6cff;
 const END_COLOR = 0xe53935;
 const GRID_COLOR = 0xd0d0d0;
-const BACKGROUND = 0xf6f6f4;
-
+const BACKGROUND = 0xeceef0; // matches the app canvas — seamless studio backdrop
 const POINT_RADIUS_MM = 1.7;
 const BURR_RADIUS_MM = 2.2;
-const CURVE_RADIUS_MM = 0.85;
+const CURVE_RADIUS_MM = 1.2;
+/** Display-mesh crease angle (rad): organic scan facets smooth out,
+ *  cut-plane edges stay crisp. */
+const DISPLAY_CREASE_RAD = Math.PI / 3;
 
 export class Viewer {
   constructor(container) {
@@ -35,10 +38,16 @@ export class Viewer {
       preserveDrawingBuffer: true, // needed for synchronous toDataURL captures
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(BACKGROUND);
+    // Studio environment map: shape-defining PBR reflections so the bone
+    // scan reads as a solid surface instead of flat per-facet shading.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 10000);
     this.camera.up.set(0, 0, 1); // Z-up, matching the Python tool
@@ -50,11 +59,12 @@ export class Viewer {
     this.controls.minDistance = 15; // guard against zoom singularities
     this.controls.maxDistance = 1500; // never get lost in space
 
-    // Lights (physically-based units, r155+ defaults).
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xb0a898, 1.6);
-    const key = new THREE.DirectionalLight(0xffffff, 2.2);
+    // Lights (physically-based units, r155+ defaults). The environment map
+    // now supplies most of the ambient; the directionals carve the form.
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xb0a898, 0.4);
+    const key = new THREE.DirectionalLight(0xffffff, 1.8);
     key.position.set(250, -320, 420);
-    const fill = new THREE.DirectionalLight(0xffffff, 0.9);
+    const fill = new THREE.DirectionalLight(0xffffff, 0.5);
     fill.position.set(-260, 180, 120);
     this.scene.add(hemi, key, fill);
 
@@ -163,6 +173,15 @@ export class Viewer {
       this.skullMesh.geometry.dispose();
       if (this.skullMesh.material) this.skullMesh.material.dispose();
     }
+    if (this._displayMesh) {
+      this.skullGroup.remove(this._displayMesh);
+      this._displayMesh.geometry.dispose();
+      this._displayMesh.material.dispose();
+      this._displayMesh = null;
+    }
+    // Pick mesh: invisible, but it stays in the scene — raycasting and
+    // _facetNormal read THIS geometry (per-facet STL normals + BVH index
+    // space). The display mesh below provides the smooth shading.
     const material = new THREE.MeshStandardMaterial({
       color: SKULL_COLOR,
       roughness: 0.85,
@@ -170,6 +189,7 @@ export class Viewer {
       // Thin-shell STLs (e.g. 2.5 mm sagittal slices) show backfaces;
       // VTK draws them too, so culling them here would leave holes.
       side: THREE.DoubleSide,
+      visible: false,
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = "skull";
@@ -185,6 +205,31 @@ export class Viewer {
     this.skullGroup.add(mesh);
     this.skullMesh = mesh;
     this.skullName = name;
+
+    // Display mesh: crease-aware smoothed normals over the same surface.
+    // toCreasedNormals MUTATES non-indexed input in place, so it runs on a
+    // wrapper sharing the position ARRAY (not the attribute instance) —
+    // the pick geometry's normal attribute, which _facetNormal reads, is
+    // never touched. Facet angles below the crease threshold average out
+    // (organic scan surface goes smooth); cut-plane edges stay crisp.
+    const t1 = performance.now();
+    const displayGeo = new THREE.BufferGeometry();
+    displayGeo.setAttribute(
+      "position",
+      new THREE.BufferAttribute(geometry.attributes.position.array, 3)
+    );
+    toCreasedNormals(displayGeo, DISPLAY_CREASE_RAD);
+    const displayMat = new THREE.MeshStandardMaterial({
+      color: SKULL_COLOR,
+      roughness: 0.62,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
+    const display = new THREE.Mesh(displayGeo, displayMat);
+    display.name = "skull-display";
+    this.skullGroup.add(display);
+    this._displayMesh = display;
+    this.displayBuildMs = performance.now() - t1;
 
     geometry.computeBoundingSphere();
     this.bounds = new THREE.Box3().setFromBufferAttribute(geometry.attributes.position);
@@ -267,34 +312,21 @@ export class Viewer {
    * finished curve and the live preview. Returns { mesh, vecs }.
    */
   _buildTubeMesh(fit, mesh, radius, material) {
-    // Lift the tube slightly off the surface along the local normal so it
-    // does not dash/z-fight into the mesh (display only — the exported
-    // curve data stays exactly on the surface). STL winding order is not
-    // guaranteed to face outward, so flip any normal pointing away from
-    // the camera: the display tube must sit on the visible side.
-    // Lift the tube centreline just over a full radius off the surface so
-    // the tube body clears the mesh (polygonOffset alone z-fights on the
-    // thin shell); 1.1r keeps the visible curve on top of the cling wrap.
-    const LIFT = radius * 1.1;
-    const cam = this.camera.position;
-    const vecs = fit.points.map((p) => {
-      const v = new THREE.Vector3(p[0], p[1], p[2]);
-      if (mesh) {
-        const n = surfaceNormalAt([p[0], p[1], p[2]], mesh);
-        const toCam =
-          n[0] * (cam.x - p[0]) +
-          n[1] * (cam.y - p[1]) +
-          n[2] * (cam.z - p[2]);
-        const s = toCam < 0 ? -1 : 1;
-        v.x += n[0] * s * LIFT;
-        v.y += n[1] * s * LIFT;
-        v.z += n[2] * s * LIFT;
-      }
-      return v;
-    });
+    // The fit is cling-wrapped ONTO the outer surface (distMax ~1 mm), so a
+    // tube centred on it already reads as a clean ridge sitting on the bone —
+    // no geometric lift needed. Earlier builds lifted the centreline along the
+    // local surface normal to "clear" the mesh, but facet normals on a scanned
+    // shell jitter ~44 deg between neighbours (up to 180 deg), so the lift
+    // direction zig-zagged and knotted the tube into the old "lumpy" look.
+    // Instead the tube RADIUS (CURVE_RADIUS_MM) exceeds the scan-noise
+    // amplitude, so bone can never poke back through, and polygonOffset on
+    // the material wins the depth test at the tangent. Display only — the
+    // exported curve data is the fit itself.
+    const vecs = fit.points.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
     const curve = new THREE.CatmullRomCurve3(vecs, false, "catmullrom", 0.5);
-    // 12 radial segments keep the tube round even at close zoom.
-    const tube = new THREE.TubeGeometry(curve, Math.min(vecs.length, 600), radius, 12, false);
+    // 20 radial segments keep the tube round even at close zoom (12 showed a
+    // faceted silhouette when magnified).
+    const tube = new THREE.TubeGeometry(curve, Math.min(vecs.length, 600), radius, 20, false);
     return { mesh: new THREE.Mesh(tube, material), vecs };
   }
 
@@ -375,12 +407,16 @@ export class Viewer {
     this.previewGroup.add(tube);
   }
 
-  /** Hover ghost at surface point [x,y,z]; tint by snap reason: null white, "hole" amber, "near" cyan. */
+  /** Hover ghost at surface point [x,y,z]; tint by snap reason: null white, "hole"/"far" amber, "near" cyan. */
   setHover(point, snap) {
     if (point) {
       this._ghost.position.set(point[0], point[1], point[2]);
       this._ghost.material.color.setHex(
-        snap === "hole" ? 0xffb300 : snap === "near" ? 0x33ccff : 0xffffff
+        snap === "hole" || snap === "far"
+          ? 0xffb300
+          : snap === "near"
+            ? 0x33ccff
+            : 0xffffff
       );
       this._ghost.visible = true;
     } else {
