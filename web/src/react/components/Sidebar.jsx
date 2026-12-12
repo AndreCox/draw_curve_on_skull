@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { CurveIcon, ListIcon, SkullMark, InfoIcon } from "./icons.jsx";
+import { CurveIcon, ListIcon, InfoIcon } from "./icons.jsx";
 
 /** Soft-shadow card: molded white surface, quiet ordinal badge (01/02/03). */
 function Card({ icon, title, right, num, children, className = "", bodyClassName = "" }) {
@@ -47,7 +47,7 @@ export default function Sidebar({ session, app, skullInfo }) {
 
   return (
     <aside className="flex w-[320px] max-w-[45vw] shrink-0 flex-col gap-3.5 overflow-hidden bg-canvas p-3.5">
-      <Card icon={<SkullMark size={15} />} title="Specimen" num="01">
+      <Card icon={<img src="/brand/brand-dark-chip.jpg" alt="" className="h-[18px] w-[18px] rounded-[4px]" />} title="Specimen" num="01">
         <div className="truncate text-[0.85rem] font-semibold tracking-tight text-ink" title={skullName}>
           {skullName || skullInfo}
         </div>
