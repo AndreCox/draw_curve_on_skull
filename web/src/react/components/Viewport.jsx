@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Viewer } from "../../viewer.js";
 import { Interactor } from "../../interact.js";
+import { Mode } from "../../session.js";
+
+/** Per-mode cursor over the viewport (canvas inherits from container). */
+const CURSORS = {
+  [Mode.IDLE]: "cursor-grab active:cursor-grabbing",
+  [Mode.DRAW]: "cursor-crosshair",
+  [Mode.MOVE]: "cursor-move",
+  [Mode.DELETE]: "cursor-pointer",
+};
 
 /**
  * The 3D viewport: mounts the imperative three.js Viewer + Interactor into
@@ -50,7 +59,16 @@ export default function Viewport({
       onDragLeave={() => setDragOver(false)}
       onDrop={onDrop}
     >
-      <div ref={containerRef} className="absolute inset-0" />
+      <div
+        ref={containerRef}
+        className={`absolute inset-0 ${CURSORS[session.mode] || ""}`}
+      />
+
+      {/* Subtle vignette seating the bright 3D scene in the dark chrome. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[5] bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(20,22,29,0.10)_100%)]"
+      />
 
       {loading && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-viewport/95 p-10 text-center">

@@ -220,13 +220,23 @@ export class Viewer {
   _rebuildLabels(points) {
     for (const child of [...this.labelGroup.children]) {
       this.labelGroup.remove(child);
+      if (child.geometry) child.geometry.dispose();
       if (child.material.map) child.material.map.dispose();
       child.material.dispose();
     }
     if (points.length > 0) {
+      const p0 = points[0];
       const burr = labelSprite("Burr hole", BURR_LABEL_COLOR, 9);
-      burr.position.set(points[0][0], points[0][1], points[0][2] + 6);
+      burr.position.set(p0[0], p0[1], p0[2] + 6);
       this.labelGroup.add(burr);
+      // Leader line so the floating label reads as anchored to the marker.
+      this.labelGroup.add(
+        leaderLine(
+          [p0[0], p0[1], p0[2] + BURR_RADIUS_MM + 0.3],
+          [burr.position.x, burr.position.y, burr.position.z],
+          BURR_LABEL_COLOR
+        )
+      );
     }
   }
 
@@ -266,8 +276,11 @@ export class Viewer {
   setCurve(fit, visible, mesh) {
     for (const child of [...this.curveGroup.children]) {
       this.curveGroup.remove(child);
-      if (child.geometry) child.geometry.dispose();
-      if (child.material) child.material.dispose();
+      // Skip shared resources (marker sphere/mat) — they outlive rebuilds.
+      if (child.geometry && child.geometry !== this._sphereGeo)
+        child.geometry.dispose();
+      if (child.material && child.material !== this._endMat)
+        child.material.dispose();
     }
     this.curveGroup.visible = !!visible && !!fit;
     if (!fit || !fit.points || fit.points.length < 2) return;
@@ -300,6 +313,13 @@ export class Viewer {
     const endLabel = labelSprite("End", "#b71c1c", 8);
     endLabel.position.set(last.x, last.y, last.z + 6);
     this.curveGroup.add(endLabel);
+    this.curveGroup.add(
+      leaderLine(
+        [last.x, last.y, last.z + 1.9],
+        [endLabel.position.x, endLabel.position.y, endLabel.position.z],
+        "#b71c1c"
+      )
+    );
   }
 
   /** Live preview tube while drawing: thin, translucent, no end markers. */
@@ -418,6 +438,25 @@ export class Viewer {
 }
 
 // ---------- sprite labels ----------
+
+/** Thin leader line anchoring a floating label sprite to its marker. */
+function leaderLine(from, to, color) {
+  const geo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(from[0], from[1], from[2]),
+    new THREE.Vector3(to[0], to[1], to[2]),
+  ]);
+  const line = new THREE.Line(
+    geo,
+    new THREE.LineBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.65,
+      depthTest: false,
+    })
+  );
+  line.renderOrder = 998;
+  return line;
+}
 
 function labelSprite(text, color, worldHeight) {
   const canvas = document.createElement("canvas");
