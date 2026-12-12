@@ -53,13 +53,14 @@ export default function Viewport({
       <div ref={containerRef} className="absolute inset-0" />
 
       {loading && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-viewport/95 p-10 text-center text-neutral-600">
-          {loaderText}
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-viewport/95 p-10 text-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-[3px] border-neutral-300 border-t-accent" />
+          <div className="max-w-sm text-sm text-neutral-600">{loaderText}</div>
         </div>
       )}
 
       {dragOver && (
-        <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-xl border-[3px] border-dashed border-accent bg-accent/10 text-lg font-semibold text-accent">
+        <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-2xl border-[3px] border-dashed border-accent bg-accent/10 text-lg font-semibold text-accent backdrop-blur-[2px]">
           Drop an .stl file to load a skull
         </div>
       )}

@@ -1,9 +1,40 @@
 import { useRef } from "react";
+import { CurveIcon, ListIcon, SkullMark, InfoIcon } from "./icons.jsx";
+
+/** Small card shell used by the sidebar sections. */
+function Card({
+  icon,
+  title,
+  right,
+  children,
+  accentBar = false,
+  className = "",
+  bodyClassName = "",
+}) {
+  return (
+    <section
+      className={`flex flex-col overflow-hidden rounded-xl border border-line/80 bg-panel2/60 shadow-sm ${className}`}
+    >
+      {accentBar && (
+        <div className="h-0.5 shrink-0 bg-gradient-to-r from-accent to-[#8b5cf6]" aria-hidden="true" />
+      )}
+      <header className="flex shrink-0 items-center gap-2 border-b border-line/60 px-3.5 py-2">
+        <span className="text-accent">{icon}</span>
+        <h2 className="text-[0.66rem] font-bold tracking-[0.14em] text-dim uppercase">
+          {title}
+        </h2>
+        {right != null && <span className="ml-auto">{right}</span>}
+      </header>
+      <div className={`px-3.5 py-3 ${bodyClassName}`}>{children}</div>
+    </section>
+  );
+}
 
 /** Right sidebar: skull info, curve length readout, clickable point list. */
 export default function Sidebar({ session, app, skullInfo }) {
   const timerRef = useRef(null);
   const fit = session.fit;
+  const [skullName, skullDetail] = skullInfo.split(" — ");
 
   const highlightRow = (i) => {
     if (!app) return;
@@ -16,61 +47,94 @@ export default function Sidebar({ session, app, skullInfo }) {
   };
 
   return (
-    <aside className="flex w-[300px] max-w-[45vw] shrink-0 flex-col gap-2.5 overflow-hidden border-l border-line bg-panel p-3">
-      <section className="rounded-lg border border-line bg-panel2 px-3 py-2.5">
-        <h2 className="mb-1 text-[0.7rem] font-semibold tracking-wider text-dim uppercase">
-          Skull
-        </h2>
-        <div className="text-sm break-all">{skullInfo}</div>
-      </section>
-
-      <section className="rounded-lg border border-line bg-panel2 px-3 py-2.5">
-        <h2 className="mb-1 text-[0.7rem] font-semibold tracking-wider text-dim uppercase">
-          Curve length
-        </h2>
-        <div
-          className={`text-2xl ${fit ? "font-bold text-ink" : "font-normal text-dim"}`}
-        >
-          {fit ? `${fit.lengthMm.toFixed(2)} mm` : "—"}
+    <aside className="flex w-[320px] max-w-[45vw] shrink-0 flex-col gap-3 overflow-hidden border-l border-line bg-panel p-3">
+      <Card icon={<SkullMark size={15} />} title="Skull">
+        <div className="truncate text-sm font-semibold text-ink" title={skullName}>
+          {skullName || skullInfo}
         </div>
-        <div className="mt-1 text-xs text-dim">
+        {skullDetail && (
+          <div className="mt-1 inline-block rounded-full border border-line bg-panel px-2 py-px text-[0.66rem] font-medium text-dim">
+            {skullDetail}
+          </div>
+        )}
+      </Card>
+
+      <Card
+        icon={<CurveIcon size={15} />}
+        title="Curve length"
+        accentBar
+      >
+        <div className="flex items-baseline gap-1.5">
+          <span
+            className={`text-[1.8rem] leading-none font-bold tracking-tight tabular-nums ${
+              fit ? "text-ink" : "text-dim/50"
+            }`}
+          >
+            {fit ? fit.lengthMm.toFixed(2) : "—"}
+          </span>
+          {fit && <span className="text-sm font-medium text-dim">mm</span>}
+        </div>
+        <div className="mt-2 text-[0.72rem] leading-snug text-dim">
           Arc length of the fitted, projected, smoothed curve.
         </div>
-      </section>
+      </Card>
 
-      <section className="flex min-h-0 grow flex-col rounded-lg border border-line bg-panel2 px-3 py-2.5">
-        <h2 className="mb-1 text-[0.7rem] font-semibold tracking-wider text-dim uppercase">
-          Points <span className="text-ink">{session.points.length}</span>
-        </h2>
-        <ol className="thin-scroll min-h-0 grow overflow-y-auto">
+      <Card
+        icon={<ListIcon size={15} />}
+        title="Points"
+        right={
+          <span className="rounded-full bg-accent/15 px-2 py-px text-[0.66rem] font-bold text-[#a8c2ff] ring-1 ring-accent/30">
+            {session.points.length}
+          </span>
+        }
+        className="flex min-h-0 grow flex-col"
+        bodyClassName="flex min-h-0 grow flex-col"
+      >
+        <ol className="thin-scroll -mx-1.5 min-h-0 grow overflow-y-auto">
           {session.points.length === 0 && (
-            <li className="px-2 py-1 text-xs text-dim italic">
-              No points yet — press Draw and click on the skull.
+            <li className="rounded-lg border border-dashed border-line px-3 py-4 text-center text-[0.74rem] text-dim">
+              No points yet — press <b className="text-ink">Draw</b> and click on
+              the skull.
             </li>
           )}
           {session.points.map((p, i) => (
             <li key={i}>
               <button
-                className="w-full cursor-pointer rounded px-2 py-1 text-left hover:bg-accent/20"
+                className="group flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-accent/10 focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none"
                 onClick={() => highlightRow(i)}
                 title="Click to highlight in the viewport"
               >
-                <span className="block font-mono text-[0.7rem] whitespace-nowrap text-ink">
-                  {i + 1}. {p.map((v) => v.toFixed(2)).join(", ")}
+                <span
+                  className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[0.62rem] font-bold ${
+                    i === 0
+                      ? "bg-fuchsia-500/20 text-fuchsia-300 ring-1 ring-fuchsia-500/40"
+                      : "bg-accent/15 text-[#a8c2ff] ring-1 ring-accent/30"
+                  }`}
+                >
+                  {i + 1}
                 </span>
-                {i === 0 && (
-                  <span className="mt-0.5 inline-block rounded bg-[#ff00ff33] px-1.5 py-px text-[0.62rem] font-semibold text-[#ff77ff]">
-                    burr hole
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-mono text-[0.72rem] tabular-nums text-ink/90">
+                    {p.map((v) => v.toFixed(2)).join(", ")}
                   </span>
-                )}
+                  {i === 0 && (
+                    <span className="mt-0.5 inline-block rounded-full border border-fuchsia-500/30 bg-fuchsia-500/10 px-1.5 py-px text-[0.6rem] font-semibold tracking-wide text-fuchsia-300">
+                      burr hole
+                    </span>
+                  )}
+                </span>
               </button>
             </li>
           ))}
         </ol>
-        <div className="mt-1 text-xs text-dim">
-          First point = burr hole (magenta). Click a row to highlight it.
+        <div className="mt-2 flex shrink-0 items-start gap-1.5 border-t border-line/60 pt-2 text-[0.68rem] leading-snug text-dim">
+          <InfoIcon size={13} className="mt-px shrink-0" />
+          <span>
+            First point = burr hole (magenta). Click a row to highlight it in the
+            viewport.
+          </span>
         </div>
-      </section>
+      </Card>
     </aside>
   );
 }

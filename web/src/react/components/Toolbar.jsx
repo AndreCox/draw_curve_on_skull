@@ -1,11 +1,72 @@
 import { useEffect, useRef, useState } from "react";
 import { Mode } from "../../session.js";
+import {
+  PencilIcon,
+  MoveIcon,
+  TrashIcon,
+  UndoIcon,
+  ClearXIcon,
+  CurveIcon,
+  SaveIcon,
+  FrameIcon,
+  GridIcon,
+  FolderIcon,
+  SkullMark,
+} from "./icons.jsx";
 
-const BTN =
-  "cursor-pointer rounded-lg border border-line bg-panel2 px-3 py-1.5 text-sm whitespace-nowrap text-ink transition-colors hover:border-accent disabled:cursor-default disabled:opacity-40 disabled:hover:border-line";
-const BTN_ACTIVE = "border-accent bg-accent/25 text-[#cddcff]";
+const GHOST =
+  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.8rem] font-medium whitespace-nowrap text-dim transition-colors hover:bg-panel2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-dim";
 
-/** Top toolbar: mode buttons, edit actions, curve actions, view controls. */
+const MODES = [
+  {
+    m: Mode.DRAW,
+    label: "Draw",
+    Icon: PencilIcon,
+    hint: "Draw mode — click the skull to add points",
+  },
+  {
+    m: Mode.MOVE,
+    label: "Move",
+    Icon: MoveIcon,
+    hint: "Move mode — click a point, then its new spot",
+  },
+  {
+    m: Mode.DELETE,
+    label: "Delete",
+    Icon: TrashIcon,
+    hint: "Delete mode — click near a point to remove it",
+  },
+];
+
+const Divider = () => <div className="h-6 w-px shrink-0 bg-line" aria-hidden="true" />;
+
+function GridToggle({ checked, onChange }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      title="Show or hide the reference grid"
+      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-[0.8rem] font-medium text-dim transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+    >
+      <GridIcon size={15} className={checked ? "text-accent" : ""} />
+      Grid
+      <span
+        className={`relative ml-0.5 h-4 w-7 rounded-full transition-colors ${
+          checked ? "bg-accent" : "bg-line"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-all ${
+            checked ? "left-3.5" : "left-0.5"
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
+/** Top toolbar: brand, mode switch, edit actions, curve actions, view controls. */
 export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
   const fileRef = useRef(null);
   const [grid, setGrid] = useState(true);
@@ -18,98 +79,116 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
   const toggleMode = (m) => session.setMode(mode === m ? Mode.IDLE : m);
 
   return (
-    <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-3.5 py-2.5">
-      <div className="flex items-center gap-2 text-sm font-bold">
-        Draw Curve on Skull
-        <span className="rounded-full border border-accent px-2 py-px text-[0.68rem] font-semibold tracking-wide text-accent uppercase">
-          web
-        </span>
+    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel px-4 py-2">
+      {/* Brand */}
+      <div className="flex items-center gap-2.5 pr-1">
+        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-accent to-[#8b5cf6] text-white shadow-md shadow-accent/25">
+          <SkullMark size={19} />
+        </div>
+        <div className="leading-tight">
+          <div className="text-[0.9rem] font-bold tracking-tight text-ink">
+            Draw Curve on Skull
+          </div>
+          <div className="text-[0.6rem] font-semibold tracking-[0.16em] text-dim uppercase">
+            Web edition
+          </div>
+        </div>
       </div>
 
-      <nav className="flex items-center gap-1.5" aria-label="Modes">
-        <button
-          className={`${BTN} ${mode === Mode.DRAW ? BTN_ACTIVE : ""}`}
-          onClick={() => toggleMode(Mode.DRAW)}
-          title="Draw mode (click skull to add points)"
-        >
-          ✏️ Draw
-        </button>
-        <button
-          className={`${BTN} ${mode === Mode.MOVE ? BTN_ACTIVE : ""}`}
-          onClick={() => toggleMode(Mode.MOVE)}
-          title="Move mode (click a point, then a new spot)"
-        >
-          ✥ Move
-        </button>
-        <button
-          className={`${BTN} ${mode === Mode.DELETE ? BTN_ACTIVE : ""}`}
-          onClick={() => toggleMode(Mode.DELETE)}
-          title="Delete mode (click near a point)"
-        >
-          🗑 Delete
-        </button>
-      </nav>
+      <Divider />
 
-      <nav className="flex items-center gap-1.5" aria-label="Editing">
+      {/* Mode segmented control */}
+      <div
+        className="flex items-center gap-0.5 rounded-xl border border-line bg-chrome p-1"
+        role="group"
+        aria-label="Modes"
+      >
+        {MODES.map(({ m, label, Icon, hint }) => {
+          const active = mode === m;
+          return (
+            <button
+              key={m}
+              onClick={() => toggleMode(m)}
+              title={hint}
+              aria-pressed={active}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[0.8rem] font-medium transition-all focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none ${
+                active
+                  ? "bg-accent text-white shadow-sm shadow-accent/40"
+                  : "text-dim hover:bg-panel2 hover:text-ink"
+              }`}
+            >
+              <Icon size={15} />
+              {label}
+            </button>
+          );
+        })}
+      </div>
+
+      <Divider />
+
+      {/* Editing */}
+      <nav className="flex items-center gap-0.5" aria-label="Editing">
         <button
-          className={BTN}
+          className={GHOST}
           disabled={!session.canUndo()}
           onClick={() => session.undo()}
           title="Undo (Z)"
         >
-          ↩ Undo
+          <UndoIcon size={15} /> Undo
         </button>
         <button
-          className={BTN}
+          className={GHOST}
           disabled={session.points.length === 0}
           onClick={() => session.clearPoints()}
           title="Remove all points"
         >
-          ✕ Clear
+          <ClearXIcon size={15} /> Clear
         </button>
       </nav>
 
+      <Divider />
+
+      {/* Curve + save */}
       <nav className="flex items-center gap-1.5" aria-label="Curve">
         <button
-          className={BTN}
           onClick={() => session.toggleCurve()}
           title="Show or hide the fitted curve (Enter)"
+          aria-pressed={session.curveVisible}
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.8rem] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none ${
+            session.curveVisible
+              ? "bg-accent/15 text-[#a8c2ff] ring-1 ring-accent/40"
+              : "text-dim hover:bg-panel2 hover:text-ink"
+          }`}
         >
-          〰 {session.curveVisible ? "Hide Curve" : "Show Curve"}
+          <CurveIcon size={15} />
+          {session.curveVisible ? "Hide curve" : "Show curve"}
         </button>
         <button
-          className={`${BTN} border-accent/60`}
           onClick={onSave}
           title="Save all outputs as a ZIP (Ctrl+S)"
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[0.8rem] font-semibold whitespace-nowrap text-white shadow-sm shadow-accent/30 transition-colors hover:bg-[#4d86ff] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
         >
-          💾 Save
+          <SaveIcon size={15} /> Save
         </button>
       </nav>
 
-      <nav className="flex items-center gap-1.5" aria-label="View">
+      {/* View / file cluster */}
+      <div className="ml-auto flex items-center gap-1.5">
         <button
-          className={BTN}
+          className={GHOST}
           disabled={!app}
           onClick={() => app.viewer.frameSkull()}
           title="Frame the skull"
         >
-          🎯 Frame
+          <FrameIcon size={15} /> Frame
         </button>
-        <label className="flex cursor-pointer items-center gap-1.5 text-sm text-dim select-none">
-          <input
-            type="checkbox"
-            checked={grid}
-            onChange={(e) => setGrid(e.target.checked)}
-            className="accent-[#2b6cff]"
-          />
-          Grid
-        </label>
+        <GridToggle checked={grid} onChange={setGrid} />
         <button
-          className={BTN}
+          className={GHOST}
           onClick={() => fileRef.current && fileRef.current.click()}
-          title="Load a skull STL file"
+          title="Load a skull STL file (or drop one on the viewport)"
         >
-          📂 Load STL…
+          <FolderIcon size={15} /> Load STL
         </button>
         <input
           ref={fileRef}
@@ -122,7 +201,7 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
             e.target.value = "";
           }}
         />
-      </nav>
+      </div>
     </header>
   );
 }
