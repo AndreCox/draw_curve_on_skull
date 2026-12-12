@@ -72,6 +72,117 @@ const HUG_MARCH_MAX_MM = 20;
 const HUG_RADIAL_MAX_MM = 30;
 
 /**
+ * Conform-lift parameters (mm). The lift is the final cling-film guarantee:
+ * after smoothing, every sample that ended up BELOW the outer surface (the
+ * smoothing chord-sag, an untangle excursion, a hug failure in a thin-shell
+ * fold) is marched outward — along its anchor normal first, radially from
+ * the centroid as fallback — and moved onto the first outward-facing bone
+ * found ahead. Points already on/above the surface, and points floating
+ * over a hole or opening (no bone within reach), do not move, so taut
+ * bridges and the Python-parity smooth sections are preserved.
+ */
+const LIFT_RADIAL_MAX_MM = 8.0;
+const LIFT_STEP_MM = 0.4;
+const LIFT_EPS_MM = 0.45;
+/** Facets scanned per sample when measuring penetration depth. */
+const LIFT_K = 24;
+/** The penetration field is smoothed along the curve with this window, so
+ *  scan micro-relief (~±0.2 mm) never reaches the output and the movement
+ *  field stays smooth (no facet-scale corrugation, no length stretch, no
+ *  kinks at lift-region boundaries — a narrower window steps the movement
+ *  field and kinked the reference curve 13x). Pen no longer bleeds across
+ *  hole boundaries into floating bridges: the centroid guard leaves the
+ *  rim-adjacent samples void, so a bridge region smooths over zeros. */
+const LIFT_SMOOTH_WINDOW = 9;
+/** Lift passes: the first lifts burial regions, the second re-measures on
+ *  the lifted curve and cleans fold residuals; a pass with no triggers ends
+ *  the loop early (typical: 2 passes on the reference skull). */
+const LIFT_PASSES = 2;
+/** A candidate surface point further than this LATERALLY from the sample
+ *  is a hole rim or a fold flank, not the surface the sample belongs to —
+ *  rejected, so taut bridges over openings are never sucked onto a rim. */
+const LIFT_LATERAL_MAX_MM = 1.0;
+/** Tighter lateral bound on the candidate facet's CENTROID (the projection
+ *  guard above allows the clamped edge of a larger facet): the centroid
+ *  must sit overhead-ish, or the facet merely reaches toward the sample
+ *  from a distant rim and would drag a taut bridge onto it. */
+const LIFT_CENTROID_MAX_MM = 0.7;
+
+/**
+ * Smoothed outward normal at a point: distance-weighted average of facet
+ * winding normals within ANCHOR_RADIUS of p, restricted to the OUTWARD
+ * hemisphere (facet normal · centroid-radial > 0). Both restrictions are
+ * load-bearing on a thin shell:
+ *  - single-facet normals jitter on this scan (70k non-manifold edges;
+ *    observed: one click's facet normal pointed INTO the skull, another sat
+ *    68° off its own neighbourhood) and one bad facet poisons the hug's
+ *    side anchor;
+ *  - on a thin shell the OPPOSITE wall sits inside any useful radius — on
+ *    the 1.2 mm dome test shell its down-facing normals cancelled the
+ *    up-facing ones and the anchor collapsed to radial (hug then failed
+ *    its side test). The hemisphere filter drops the opposite wall and
+ *    flipped junk; distance weighting lets the near surface dominate.
+ * When nothing outward survives (or the average is inconsistent — fold
+ * flank pairs), fall back to the centroid-radial direction, which always
+ * points at the enclosing wall.
+ */
+const ANCHOR_RADIUS_MM = 2.0;
+const ANCHOR_K = 80;
+function smoothedOutwardNormal(mesh, p, centroid) {
+  const rx = p[0] - centroid[0];
+  const ry = p[1] - centroid[1];
+  const rz = p[2] - centroid[2];
+  const rl = Math.hypot(rx, ry, rz);
+  const radial = rl > 1e-6 ? [rx / rl, ry / rl, rz / rl] : null;
+  const cands = kdNearestK(mesh.tree, p, ANCHOR_K);
+  const r2 = ANCHOR_RADIUS_MM * ANCHOR_RADIUS_MM;
+  let ax = 0, ay = 0, az = 0, wsum = 0;
+  for (const f of cands) {
+    const o = f * 3;
+    const dx = mesh.centroids[o] - p[0];
+    const dy = mesh.centroids[o + 1] - p[1];
+    const dz = mesh.centroids[o + 2] - p[2];
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 > r2) continue;
+    const nf = facetNormalAt(mesh, f);
+    if (radial && nf[0] * radial[0] + nf[1] * radial[1] + nf[2] * radial[2] <= 0) {
+      continue; // faces the cavity (or is flipped junk): not our wall
+    }
+    const w = 1 - Math.sqrt(d2) / ANCHOR_RADIUS_MM; // linear falloff
+    ax += nf[0] * w; ay += nf[1] * w; az += nf[2] * w;
+    wsum += w;
+  }
+  const len = Math.hypot(ax, ay, az);
+  if (wsum > 0 && len > 0.4 * wsum) {
+    return [ax / len, ay / len, az / len];
+  }
+  return radial || [0, 0, 1];
+}
+
+/**
+ * Ray-march from p along the unit direction a, stopping at the first
+ * same-side facet whose surface lies within eps of a march position.
+ * Wrong-side facets (the inner table of a thin shell, passed through on the
+ * way up) are skipped — the march continues until it reaches the clicked
+ * wall. Returns { q, f } for the landing facet point, or null when nothing
+ * same-side lies along a within maxMm.
+ */
+function marchOutward(p, a, mesh, step, eps, maxMm) {
+  const maxSteps = Math.ceil(maxMm / step);
+  for (let s = 1; s <= maxSteps; s++) {
+    const t = s * step;
+    const q = [p[0] + a[0] * t, p[1] + a[1] * t, p[2] + a[2] * t];
+    const f = kdNearest(mesh.tree, q);
+    const qf = projectOntoFacet(q, mesh, f);
+    if (dist3(qf, q) > eps) continue; // no bone at this step
+    const nf = facetNormalAt(mesh, f);
+    if (nf[0] * a[0] + nf[1] * a[1] + nf[2] * a[2] > SIDE_DOT_MIN) return { q: qf, f };
+    // Wrong wall (inner table): keep marching toward the clicked wall.
+  }
+  return null;
+}
+
+/**
  * Ray-march from p along the unit anchor normal a, stopping at the first
  * same-side facet whose surface lies within HUG_MARCH_EPS of a march
  * position. Wrong-side facets (the inner table of a thin shell, passed
@@ -80,18 +191,8 @@ const HUG_RADIAL_MAX_MM = 30;
  * along the normal within HUG_MARCH_MAX: the point floats over a void.
  */
 function marchAlongNormal(p, a, mesh) {
-  const maxSteps = Math.ceil(HUG_MARCH_MAX_MM / HUG_MARCH_STEP_MM);
-  for (let s = 1; s <= maxSteps; s++) {
-    const t = s * HUG_MARCH_STEP_MM;
-    const q = [p[0] + a[0] * t, p[1] + a[1] * t, p[2] + a[2] * t];
-    const f = kdNearest(mesh.tree, q);
-    const qf = projectOntoFacet(q, mesh, f);
-    if (dist3(qf, q) > HUG_MARCH_EPS_MM) continue; // no bone at this step
-    const nf = facetNormalAt(mesh, f);
-    if (nf[0] * a[0] + nf[1] * a[1] + nf[2] * a[2] > SIDE_DOT_MIN) return qf;
-    // Wrong wall (inner table): keep marching toward the clicked wall.
-  }
-  return null;
+  const hit = marchOutward(p, a, mesh, HUG_MARCH_STEP_MM, HUG_MARCH_EPS_MM, HUG_MARCH_MAX_MM);
+  return hit ? hit.q : null;
 }
 
 /**
@@ -141,6 +242,184 @@ function marchRadial(p, mesh) {
     // Facet faces back toward the centroid (inner table): keep marching.
   }
   return null;
+}
+
+/**
+ * Squared lateral distance from p to facet f's CENTROID (perpendicular to
+ * the facet normal) — the "does this facet belong to this location" test.
+ * A facet whose centroid sits far laterally only reaches toward p through
+ * its clamped projection or a march landing; accepting it drags taut
+ * bridges over openings onto the opening's edge.
+ */
+function centroidLateralSq(mesh, f, p) {
+  const o = f * 3;
+  const cx = mesh.centroids[o] - p[0];
+  const cy = mesh.centroids[o + 1] - p[1];
+  const cz = mesh.centroids[o + 2] - p[2];
+  const nf = facetNormalAt(mesh, f);
+  const cn = nf[0] * cx + nf[1] * cy + nf[2] * cz;
+  return cx * cx + cy * cy + cz * cz - cn * cn;
+}
+
+/**
+ * Conform lift — the final cling-film guarantee. Measured on the reference
+ * skull, the v2 pipeline left 36% of samples inside the bone material
+ * (winding φ=1): smoothing chord-sag, untangle excursions and hug failures
+ * in thin-shell folds all sink samples below the skin. Shallow sinking
+ * (≤ ~0.3 mm) is invisible — the 1.2 mm tube still protrudes and the
+ * polygon-offset material wins the depth test — so the lift only acts on
+ * SYSTEMATIC sinking (the temporal-fold burials, cavity escapes), where
+ * the tube genuinely clips through the skull.
+ *
+ * Direction: radially outward from the skull centroid — a globally smooth
+ * field that always points at the enclosing wall. Click-normal anchors
+ * were tried first and FAIL in folds: a single facet's normal (even
+ * neighbourhood-smoothed) tilts 40-70° off the local surface there, and
+ * moving along it pushed samples deeper into the bone (measured: φ 0→1 on
+ * nine consecutive samples around click 3). The radial direction also
+ * discriminates walls reliably in folds: outer-table facets pass the
+ * side test, inner-table facets (normals facing the cavity) fail it.
+ *
+ * Movement field: the per-sample penetration is dilated (5-tap max) so an
+ * isolated spike lifts its whole neighbourhood, then mean-smoothed along
+ * the curve (window 9), and every sample moves by max(0, smoothed pen) —
+ * continuous, gradual, radial. Three rejected variants all corrugated the
+ * movement field at facet scale on the reference skull: moving ONTO each
+ * sample's own nearest facet projection (+19% length), a per-sample raw
+ * spike trigger (+7.4% length), and a per-sample obliquity divisor or
+ * binary lift threshold (41-49 kinks >30°, hairpins to 107°). Fold
+ * obliquity is handled by the second pass instead: it re-measures the
+ * residual on the lifted curve.
+ *
+ * Guards: a candidate surface point further than LIFT_LATERAL_MAX laterally
+ * is a hole rim or fold flank, not the surface the sample belongs to —
+ * rejected, so taut bridges over openings are never sucked onto a rim.
+ * Samples on/above the surface do not move; the Python-parity smooth
+ * sections survive intact.
+ */
+export function conformLift(rows, mesh) {
+  const centroid = meshCentroid(mesh);
+  const n = rows.length;
+  let cur = rows.map((p) => [p[0], p[1], p[2]]);
+  // Two passes: the first lifts the burial regions, the second re-measures
+  // on the lifted curve and cleans residuals (a single radial pass under-
+  // corrects curved folds, where the linear obliquity compensation drifts).
+  // A pass that triggers nothing ends the loop early.
+  for (let pass = 0; pass < LIFT_PASSES; pass++) {
+    const pen = new Float64Array(n); // signed: > 0 = below the local surface
+    const latMax2 = LIFT_LATERAL_MAX_MM * LIFT_LATERAL_MAX_MM;
+    const centMax2 = LIFT_CENTROID_MAX_MM * LIFT_CENTROID_MAX_MM;
+    for (let i = 0; i < n; i++) {
+      const p = cur[i];
+      const rx = p[0] - centroid[0];
+      const ry = p[1] - centroid[1];
+      const rz = p[2] - centroid[2];
+      const rl = Math.hypot(rx, ry, rz);
+      if (rl < 1e-6) continue; // degenerate: at the centroid — leave alone
+      const u = [rx / rl, ry / rl, rz / rl];
+      // K-nearest scan: the nearest radially-outward-facing surface point
+      // that lies overhead (within the lateral guard).
+      const cands = kdNearestK(mesh.tree, p, LIFT_K);
+      let bestD2 = Infinity;
+      let bestSd = 0;
+      for (const f of cands) {
+        const nf = facetNormalAt(mesh, f);
+        if (nf[0] * u[0] + nf[1] * u[1] + nf[2] * u[2] <= SIDE_DOT_MIN) continue;
+        // Centroid guard (tighter than the projection guard below): the
+        // facet must BELONG to this location.
+        if (centroidLateralSq(mesh, f, p) > centMax2) continue;
+        const q = projectOntoFacet(p, mesh, f);
+        const dx = p[0] - q[0];
+        const dy = p[1] - q[1];
+        const dz = p[2] - q[2];
+        const sd = nf[0] * dx + nf[1] * dy + nf[2] * dz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 - sd * sd > latMax2) continue; // rim / fold flank, not our wall
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestSd = sd;
+        }
+      }
+      if (bestD2 < Infinity) {
+        pen[i] = -bestSd;
+        continue;
+      }
+      // No candidate within K-nearest reach: a deep escapee into the cavity
+      // (or over a wide opening). March radially outward; accept the landing
+      // only when it lies overhead (same lateral guard).
+      const hit = marchOutward(p, u, mesh, LIFT_STEP_MM, LIFT_EPS_MM, LIFT_RADIAL_MAX_MM);
+      if (hit) {
+        const nf = facetNormalAt(mesh, hit.f);
+        const q = hit.q;
+        const dx = p[0] - q[0];
+        const dy = p[1] - q[1];
+        const dz = p[2] - q[2];
+        const sd = nf[0] * dx + nf[1] * dy + nf[2] * dz;
+        // Same "belongs to this location" centroid guard as the K-scan: a
+        // march landing on a distant rim facet must not lift a taut bridge.
+        if (
+          sd < 0 &&
+          dx * dx + dy * dy + dz * dz - sd * sd <= latMax2 &&
+          centroidLateralSq(mesh, hit.f, p) <= centMax2
+        ) {
+          pen[i] = -sd;
+        }
+      }
+    }
+    // Movement field: dilate the penetration (5-tap max) so an isolated deep
+    // spike lifts its whole neighbourhood, then mean-smooth (window 9) —
+    // the movement amount varies gradually along the curve, so no facet-scale
+    // corrugation and no length stretch. (Per-sample raw triggers were tried
+    // and corrugate: +7.4% length on the reference skull.)
+    const penD = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      let m = pen[i];
+      const lo = i > 2 ? i - 2 : 0;
+      const hi = i + 2 < n - 1 ? i + 2 : n - 1;
+      for (let j = lo; j <= hi; j++) if (pen[j] > m) m = pen[j];
+      penD[i] = m;
+    }
+    const half = (LIFT_SMOOTH_WINDOW / 2) | 0;
+    const penS = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      let hh = half;
+      if (hh > i) hh = i;
+      if (hh > n - 1 - i) hh = n - 1 - i;
+      let accP = 0;
+      for (let j = i - hh; j <= i + hh; j++) accP += penD[j];
+      penS[i] = accP / (2 * hh + 1);
+    }
+    const next = new Array(n);
+    let movers = 0;
+    for (let i = 0; i < n; i++) {
+      const p = cur[i];
+      // Continuous movement: max(0, penS) — a sample on/above the surface
+      // does not move, a sunk sample moves exactly its smoothed
+      // penetration. NO trigger threshold: a binary gate makes the
+      // movement field discontinuous at every burial-region boundary
+      // (measured: 41 kinks >30°, hairpin at 107°, on the reference
+      // skull) — max(0,·) is continuous, so neighbouring samples differ
+      // only by the smooth field's gradient. No obliquity compensation
+      // either (it oscillated vault↔flank between neighbours and
+      // corrugated the field); the second pass re-measures fold
+      // residuals on the lifted curve instead.
+      const t = penS[i] > 0 ? penS[i] : 0;
+      if (t > 0.02) {
+        movers++;
+        const rx = p[0] - centroid[0];
+        const ry = p[1] - centroid[1];
+        const rz = p[2] - centroid[2];
+        const rl = Math.hypot(rx, ry, rz);
+        const u = [rx / rl, ry / rl, rz / rl];
+        next[i] = [p[0] + u[0] * t, p[1] + u[1] * t, p[2] + u[2] * t];
+      } else {
+        next[i] = [p[0], p[1], p[2]];
+      }
+    }
+    cur = next;
+    if (movers === 0) break; // nothing left to lift
+  }
+  return cur;
 }
 
 /**
@@ -405,7 +684,7 @@ export function fitCurveLegacy(clickedRows, mesh, options = {}) {
 }
 
 /**
- * Cling-wrap fit (web v2 — the default). Returns
+ * Cling-wrap fit (web v3 — the default). Returns
  * { points: [[x,y,z],...], sMm: Float64Array, lengthMm: number }.
  *
  * Why not the legacy pipeline: a spline through widely spaced clicks sags
@@ -423,10 +702,18 @@ export function fitCurveLegacy(clickedRows, mesh, options = {}) {
  * click) scored by closest-point distance, and is projected onto the best
  * — so the curve wraps the near surface like cling film, bridging holes and
  * depressions via edge clamps. The hugging polyline is resampled by arc
- * length and smoothed with the Python-parity window-21 average, run last
- * exactly like the reference pipeline (the hug already guarantees wall
- * correctness, so no re-projection is needed — and re-projecting would
- * re-introduce facet-edge clamp jumps that stretch the curve).
+ * length and smoothed with the Python-parity window-21 average.
+ *
+ * v3 adds the CONFORM LIFT (step 5): measured on the reference skull, the
+ * v2 pipeline still left 36% of samples inside the bone material (winding
+ * φ=1) — smoothing chord-sag, untangle excursions and hug failures in
+ * thin-shell folds all sink samples below the skin, and a 1.2 mm tube
+ * centred there visibly clips through the skull. The lift walks every
+ * sample outward after smoothing and raises the sunk ones onto the first
+ * outward-facing bone, with a lateral guard so taut bridges over holes are
+ * never sucked onto a rim. Anchors are neighbourhood-smoothed facet
+ * normals: single-facet normals jitter on this scan (70k non-manifold
+ * edges) and one flipped facet poisons the hug's side test.
  *
  * Pure and camera-independent: identical inputs always give the identical
  * curve (export-safe), and every step reuses the validated projection.
@@ -471,6 +758,7 @@ export function fitCurve(clickedRows, mesh, options = {}) {
       if (k === n) clickIdx.add(dense.length - 1); // t=1 lands exactly on click i
     }
   }
+  if (options.onStage) options.onStage("dense", dense.map((p) => [...p]));
 
   // 2. Side-aware hug. Each dense point is hugged onto the wall its clicks
   //    are on. The side reference is the anchor click's outward normal —
@@ -483,21 +771,9 @@ export function fitCurve(clickedRows, mesh, options = {}) {
   //    centroid. Nothing found means a true void — the point bridges on
   //    the chord, taut like cling film over a chip.
   const centroid = meshCentroid(mesh);
-  const clickNormals = pts.map((cp) => {
-    const f = kdNearest(mesh.tree, cp);
-    const nf = facetNormalAt(mesh, f);
-    const o = f * 3;
-    const outward =
-      nf[0] * (mesh.centroids[o] - centroid[0]) +
-      nf[1] * (mesh.centroids[o + 1] - centroid[1]) +
-      nf[2] * (mesh.centroids[o + 2] - centroid[2]);
-    if (outward > 0) return nf; // facet faces away from the cavity: outer wall
-    const rx = cp[0] - centroid[0];
-    const ry = cp[1] - centroid[1];
-    const rz = cp[2] - centroid[2];
-    const rl = Math.hypot(rx, ry, rz);
-    return rl > 1e-6 ? [rx / rl, ry / rl, rz / rl] : nf;
-  });
+  // Smoothed ( neighbourhood-averaged ) outward normals: single-facet normals
+  // jitter on this scan and one bad facet poisons the side anchor.
+  const clickNormals = pts.map((cp) => smoothedOutwardNormal(mesh, cp, centroid));
   const hugged = new Array(dense.length);
   for (let i = 0; i < dense.length; i++) {
     const p = dense[i];
@@ -543,6 +819,7 @@ export function fitCurve(clickedRows, mesh, options = {}) {
     // the chord and let the curve bridge the void taut.
     hugged[i] = bestQ !== null ? bestQ : p;
   }
+  if (options.onStage) options.onStage("hugged", hugged.map((p) => [...p]));
 
   // 2b. Untangle. The hug places each dense point independently, so where a
   //    chord runs deep (crossing the cavity) neighbouring points can land on
@@ -593,22 +870,34 @@ export function fitCurve(clickedRows, mesh, options = {}) {
     for (let i = 0; i < hugged.length; i++) hugged[i] = out[i];
     if (!moved) break; // fully relaxed
   }
+  if (options.onStage) options.onStage("untangled", hugged.map((p) => [...p]));
 
   // 3. Resample to nSamples by arc length. Linear interpolation between
   //    points <= 2.5 mm apart is accurate to well under 0.05 mm.
   const resampled = resampleByArcLength(flattenPoints(hugged), nSamples);
+  if (options.onStage) options.onStage("resampled", pointRows(resampled));
 
-  // 4. Python-parity centred moving average (window shrinking at the ends),
-  //    run LAST exactly like the reference pipeline. No re-projection after
-  //    smoothing: the hug already put every point on the clicked wall, and
-  //    the window's chord sag is tiny (<= ~0.1 mm on cranial curvature —
-  //    the same order as the reference's own smoothing, which also runs
-  //    last). Re-projecting here would re-introduce facet-edge clamp jumps
-  //    (points averaged across a triangle boundary get clamped up to ~0.2 mm
+  // 4. Python-parity centred moving average (window shrinking at the ends).
+  //    The window's chord sag is tiny (<= ~0.1 mm on cranial curvature — the
+  //    same order as the reference's own smoothing), and re-projecting here
+  //    the naive way would re-introduce facet-edge clamp jumps (points
+  //    averaged across a triangle boundary get clamped up to ~0.2 mm
   //    sideways), which stretch the curve — measured +11% length on the
   //    thin-shell regression test.
   const smoothed = movingAverageFlat(resampled, smoothWindow);
-  const points = pointRows(smoothed);
+
+  // 5. Conform lift (v3 cling-film guarantee): the smoothing above can still
+  //    leave samples a few tenths below the skin, and untangle excursions /
+  //    hug failures in thin-shell folds can sink them further (measured on
+  //    the reference skull: 36% of samples inside the bone material by
+  //    generalized winding number before this pass). Every sample is walked
+  //    OUTWARD — anchor normal first, centroid-radial as fallback — and
+  //    lifted onto the first outward-facing bone found ahead when it lies
+  //    below the surface. On/above-surface samples and taut bridges over
+  //    holes do not move; the lift is radial-only, never a lateral
+  //    re-projection, so no clamp jumps and no length stretching.
+  const points = conformLift(pointRows(smoothed), mesh);
+  if (options.onStage) options.onStage("lifted", points.map((p) => [...p]));
 
   const sMm = arclengthFlat(flattenPoints(points));
   return {

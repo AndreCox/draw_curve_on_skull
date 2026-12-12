@@ -8,6 +8,7 @@ import {
   fitCurve,
   fitCurveLegacy,
   facetNormalAt,
+  conformLift,
   MIN_CLICK_SPACING_MM,
 } from "../src/geometry.js";
 
@@ -216,4 +217,64 @@ test("facetNormalAt returns winding normals and survives degenerate facets", () 
   // Degenerate facet (collinear vertices) -> safe fallback.
   const deg = meshFromFacets(new Float64Array([0, 0, 0, 1, 1, 1, 2, 2, 2]), 1);
   assert.deepEqual(facetNormalAt(deg, 0), [0, 0, 1]);
+});
+
+// --- conform lift (v3 cling-film guarantee) ---
+// The lift works radially outward from the mesh centroid, so its unit tests
+// use the closed domeShell (centroid inside the "cavity", like a real skull)
+// rather than the open quad plane.
+
+test("conformLift raises a sunk sample onto the dome surface", () => {
+  const { mesh, f } = domeShell();
+  // 0.5 mm below the apex (f(10,10) = 6.0): the continuous movement field
+  // lifts it by its smoothed penetration — it lands ON the surface.
+  const out = conformLift([[10, 10, 5.5]], mesh);
+  assert.ok(Math.abs(out[0][0] - 10) < 1e-9 && Math.abs(out[0][1] - 10) < 1e-9);
+  assert.ok(
+    Math.abs(out[0][2] - f(10, 10)) < 0.05,
+    `z=${out[0][2]} vs apex ${f(10, 10)}`
+  );
+});
+
+test("conformLift leaves above-surface samples alone and conforms micro-relief", () => {
+  const { mesh, f } = domeShell();
+  const apex = f(10, 10);
+  // Exactly on the surface: no penetration -> no movement.
+  const on = conformLift([[10, 10, apex]], mesh);
+  assert.ok(Math.hypot(on[0][2] - apex) < 1e-9, `on-surface moved to ${on[0][2]}`);
+  // Above it (taut span / float): negative penetration -> no movement.
+  const above = conformLift([[10, 10, apex + 0.3]], mesh);
+  assert.ok(
+    Math.hypot(above[0][2] - (apex + 0.3)) < 1e-9,
+    `above-surface moved to ${above[0][2]}`
+  );
+  // Micro-relief sinking (0.1 mm): conforms onto the surface, never past it.
+  const micro = conformLift([[10, 10, apex - 0.1]], mesh);
+  assert.ok(
+    micro[0][2] >= apex - 0.05 && micro[0][2] <= apex + 0.05,
+    `micro-relief landed at ${micro[0][2]}`
+  );
+});
+
+test("conformLift keeps a bridge over a hole floating (no rim suction)", () => {
+  // Chord point over the radius-4 hole: the rim is >1 mm lateral, so the
+  // lateral guard rejects it and the radial march finds void — the sample
+  // must stay on the chord (taut cling-film bridge).
+  const { mesh } = domeShell(4);
+  const p = [10, 8, 5.265]; // chord level between the two test clicks
+  const out = conformLift([p], mesh);
+  assert.ok(
+    Math.hypot(out[0][0] - p[0], out[0][1] - p[1], out[0][2] - p[2]) < 1e-9,
+    `bridge sample moved to (${out[0].map((v) => v.toFixed(3))})`
+  );
+});
+
+test("conformLift pulls a cavity escapee back onto the outer table", () => {
+  const { mesh, f } = domeShell();
+  // 0.3 mm BELOW the inner table (apex inner = f - 1.2 = 4.8): the radial
+  // march/K-scan skips the down-facing inner table and lands on the top
+  // wall — the sample must end up outside the shell.
+  const p = [10, 10, 4.5];
+  const out = conformLift([p], mesh);
+  assert.ok(out[0][2] > f(10, 10) - 0.05, `escapee left at z=${out[0][2]}`);
 });
