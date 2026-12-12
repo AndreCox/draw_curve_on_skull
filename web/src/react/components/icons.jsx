@@ -129,12 +129,21 @@ export const InfoIcon = (p) => (
   </Icon>
 );
 
-/** Simplified cranium — brand mark. */
+/**
+ * Anatomical cranium — brand mark. Front view with tilted orbital rims
+ * (circles read as cartoon), a pear-shaped nasal aperture and a teeth
+ * line; stroke language matches the rest of the icon set.
+ */
 export const SkullMark = (p) => (
   <Icon {...p}>
-    <path d="M12 2.8c-4.6 0-8.2 3.4-8.2 7.8 0 2.7 1.3 4.7 3.1 6v2.4c0 .9.7 1.6 1.5 1.6h7.2c.8 0 1.5-.7 1.5-1.6v-2.4c1.8-1.3 3.1-3.3 3.1-6 0-4.4-3.6-7.8-8.2-7.8Z" />
-    <circle cx="9.2" cy="11" r="1.5" fill="currentColor" stroke="none" />
-    <circle cx="14.8" cy="11" r="1.5" fill="currentColor" stroke="none" />
-    <path d="M12 14.6 11.2 17h1.6Z" fill="currentColor" stroke="none" />
+    {/* Cranium + jaw outline: wide dome tapering to the maxilla */}
+    <path d="M12 2.9C7.1 2.9 3.3 6.5 3.3 11c0 2.6 1 4.6 2.7 5.9v1.7c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2v-1.7c1.7-1.3 2.7-3.3 2.7-5.9 0-4.5-3.8-8.1-8.7-8.1Z" />
+    {/* Orbits — tilted ellipses, not circles */}
+    <ellipse cx="8.9" cy="10.6" rx="2" ry="1.55" transform="rotate(-14 8.9 10.6)" fill="currentColor" stroke="none" />
+    <ellipse cx="15.1" cy="10.6" rx="2" ry="1.55" transform="rotate(14 15.1 10.6)" fill="currentColor" stroke="none" />
+    {/* Nasal aperture */}
+    <path d="M12 13.2 13.2 16.2c-.7.45-1.7.45-2.4 0Z" fill="currentColor" stroke="none" />
+    {/* Teeth line */}
+    <path d="M9.4 18.4h5.2M11 18.4v1.7M13 18.4v1.7" strokeWidth="1.4" />
   </Icon>
 );

@@ -115,7 +115,7 @@ export default function Sidebar({ session, app, skullInfo }) {
                 title="Click to highlight in the viewport"
               >
                 <span
-                  className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[0.62rem] font-bold ${
+                  className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[0.64rem] font-semibold tabular-nums ${
                     i === 0
                       ? "bg-mag/10 text-mag ring-1 ring-mag/30"
                       : "bg-surface2 text-dim ring-1 ring-line"
@@ -124,7 +124,7 @@ export default function Sidebar({ session, app, skullInfo }) {
                   {i + 1}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-mono text-[0.72rem] tabular-nums text-ink/80">
+                  <span className="block truncate text-[0.74rem] tabular-nums text-ink/80">
                     {p.map((v) => v.toFixed(2)).join(", ")}
                   </span>
                   {i === 0 && (
