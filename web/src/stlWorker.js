@@ -32,7 +32,18 @@ self.onmessage = (e) => {
     const geometry = new STLLoader().parse(data);
     const posAttr = geometry.attributes.position;
     const norAttr = geometry.attributes.normal;
-    const positions = posAttr.array;
+    // Corrupt files can parse "successfully" with NaN/Inf coordinates —
+    // reject them here so NaN never reaches the camera, kd-tree or GPU
+    // (a NaN bounding sphere blanks the whole viewport).
+    const posArr = posAttr.array;
+    for (let i = 0; i < posArr.length; i++) {
+      if (!Number.isFinite(posArr[i])) {
+        throw new Error(
+          "The STL contains invalid vertex coordinates (NaN/Inf) — the file is corrupted."
+        );
+      }
+    }
+    const positions = posArr;
     const normals = norAttr ? norAttr.array : null;
     const transfer = [positions.buffer];
     if (normals) transfer.push(normals.buffer);
