@@ -73,7 +73,7 @@ function StatusLed({ mode }) {
         className={`h-[7px] w-[7px] rounded-full ${s.dot}`}
         aria-hidden="true"
       />
-      <span className="text-[0.58rem] font-semibold tracking-[0.16em] text-dim uppercase">
+      <span className="text-[0.62rem] font-bold tracking-[0.13em] text-dim uppercase">
         {s.label}
       </span>
     </span>
@@ -131,7 +131,7 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
           <div className="text-[0.9rem] font-semibold tracking-tight text-ink">
             Draw Curve on Skull
           </div>
-          <div className="text-[0.6rem] font-medium tracking-[0.18em] text-dim uppercase">
+          <div className="text-[0.62rem] font-semibold tracking-[0.14em] text-dim uppercase">
             Surgical planning
           </div>
         </div>

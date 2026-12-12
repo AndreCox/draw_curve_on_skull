@@ -9,7 +9,7 @@ function Card({ icon, title, right, num, children, className = "", bodyClassName
     >
       <header className="flex shrink-0 items-center gap-2 px-4 pt-3.5 pb-1">
         <span className="text-faint">{icon}</span>
-        <h2 className="text-[0.62rem] font-semibold tracking-[0.17em] text-dim uppercase">
+        <h2 className="text-[0.66rem] font-bold tracking-[0.12em] text-dim uppercase">
           {title}
         </h2>
         <span className="ml-auto flex items-center gap-1.5">
@@ -48,7 +48,7 @@ export default function Sidebar({ session, app, skullInfo }) {
   return (
     <aside className="flex w-[320px] max-w-[45vw] shrink-0 flex-col gap-3.5 overflow-hidden bg-canvas p-3.5">
       <Card icon={<SkullMark size={15} />} title="Specimen" num="01">
-        <div className="truncate font-mono text-[0.85rem] font-semibold text-ink" title={skullName}>
+        <div className="truncate text-[0.85rem] font-semibold tracking-tight text-ink" title={skullName}>
           {skullName || skullInfo}
         </div>
         {skullDetail && (

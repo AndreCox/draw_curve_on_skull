@@ -16,7 +16,7 @@ const LED = {
 };
 
 const KBD =
-  "rounded border border-white/10 bg-white/[0.07] px-1.5 py-px font-mono text-[0.64rem] leading-normal text-fog";
+  "rounded border border-white/10 bg-white/[0.07] px-2 py-0.5 font-mono text-[0.68rem] leading-normal text-fog";
 
 /** Bottom status bar (the charcoal base): session message + hint + shortcuts. */
 export default function StatusBar({ mode, status }) {
@@ -29,7 +29,7 @@ export default function StatusBar({ mode, status }) {
         />
         <span className="truncate text-fog">{status}</span>
       </span>
-      <span className="hidden shrink-0 items-center gap-4 text-fog/60 lg:flex">
+      <span className="hidden shrink-0 items-center gap-4 text-fog/85 lg:flex">
         <span className="truncate">{MODE_HINTS[mode] || ""}</span>
         <span className="flex items-center gap-1.5">
           <span className="flex items-center gap-1">
@@ -39,7 +39,7 @@ export default function StatusBar({ mode, status }) {
           </span>
           modes
           <kbd className={KBD}>Z</kbd> undo
-          <kbd className={KBD}>Ctrl+⇧+Z</kbd> redo
+          <kbd className={KBD}>Ctrl+Shift+Z</kbd> redo
           <kbd className={KBD}>Enter</kbd> curve
           <kbd className={KBD}>Ctrl+S</kbd> save
           <kbd className={KBD}>Esc</kbd> idle
