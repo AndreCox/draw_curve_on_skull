@@ -46,6 +46,8 @@ export class Viewer {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.zoomToCursor = true;
+    this.controls.minDistance = 15; // guard against zoom singularities
+    this.controls.maxDistance = 1500; // never get lost in space
 
     // Lights (physically-based units, r155+ defaults).
     const hemi = new THREE.HemisphereLight(0xffffff, 0xb0a898, 1.6);
@@ -269,7 +271,8 @@ export class Viewer {
       return v;
     });
     const curve = new THREE.CatmullRomCurve3(vecs, false, "catmullrom", 0.5);
-    const tube = new THREE.TubeGeometry(curve, Math.min(vecs.length, 600), radius, 8, false);
+    // 12 radial segments keep the tube round even at close zoom.
+    const tube = new THREE.TubeGeometry(curve, Math.min(vecs.length, 600), radius, 12, false);
     return { mesh: new THREE.Mesh(tube, material), vecs };
   }
 

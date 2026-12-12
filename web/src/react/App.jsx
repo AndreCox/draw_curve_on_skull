@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import { BufferAttribute, BufferGeometry } from "three";
 import { CurveSession, Mode } from "../session.js";
+import { parseStlInWorker } from "../stlparse.js";
 import { meshFromStlGeometry } from "../geometry.js";
 import { Interactor } from "../interact.js";
 import { saveBundle } from "./saveflow.js";
@@ -54,10 +55,22 @@ export default function App() {
       if (!a) return;
       setLoading(true);
       setLoaderText(`Loading ${name}…`);
-      // Let the loader paint before the (heavy) parse blocks the thread.
+      // Let the loader paint before the parse starts; parsing runs in a
+      // worker so the UI stays responsive even on large patient scans.
       await new Promise((r) => setTimeout(r, 0));
       try {
-        const geometry = new STLLoader().parse(buffer);
+        const parsed = await parseStlInWorker(buffer);
+        if (parsed.error) throw new Error(parsed.error);
+        const geometry = new BufferGeometry();
+        geometry.setAttribute(
+          "position",
+          new BufferAttribute(parsed.positions, 3)
+        );
+        if (parsed.normals)
+          geometry.setAttribute(
+            "normal",
+            new BufferAttribute(parsed.normals, 3)
+          );
         const { nFacets } = a.viewer.loadSkull(geometry, name);
         session.setMesh(meshFromStlGeometry(geometry));
         setStlName(name);
