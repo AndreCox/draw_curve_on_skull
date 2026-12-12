@@ -174,8 +174,17 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
         </button>
         <button
           onClick={onSave}
-          title="Save all outputs as a ZIP (Ctrl+S)"
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[0.8rem] font-semibold whitespace-nowrap text-white shadow-sm shadow-accent/30 transition-colors hover:bg-[#4d86ff] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+          disabled={session.points.length < 2}
+          title={
+            session.points.length < 2
+              ? "Place at least 2 points to save"
+              : "Save all outputs as a ZIP (Ctrl+S)"
+          }
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[0.8rem] font-semibold whitespace-nowrap text-white shadow-sm shadow-accent/30 transition-colors focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none ${
+            session.points.length < 2
+              ? "cursor-default opacity-40"
+              : "hover:bg-[#4d86ff]"
+          }`}
         >
           <SaveIcon size={15} /> Save
         </button>

@@ -32,10 +32,12 @@ export const PICK_RADIUS_MM = 8.0;
 export const DRAG_THROTTLE_MS = 12;
 
 export class Interactor {
-  constructor({ viewer, session, onStatus }) {
+  constructor({ viewer, session, onStatus, onHover }) {
     this.viewer = viewer;
     this.session = session;
     this.onStatus = onStatus || (() => {});
+    // Live surface-point feed for the viewport HUD ({ point, snap } | null).
+    this.onHover = onHover || (() => {});
     this.lastHit = null; // last hover surface point [x,y,z] | null
     this._down = null; // { x, y, button }
     this._dragPoint = null; // point index being drag-moved (MOVE mode) | null
@@ -135,6 +137,7 @@ export class Interactor {
   // ---------- pointer events ----------
 
   _onDown(event) {
+    this.onHover(null); // the HUD resumes on the next hover/drag sample
     this._down = { x: event.clientX, y: event.clientY, button: event.button };
     // MOVE mode: a left-press within PICK_RADIUS_MM of a point grabs it for
     // drag-moving; OrbitControls stay off until release.
@@ -232,6 +235,7 @@ export class Interactor {
   _dragApply(event) {
     const surf = this._pickSurface(event);
     if (surf) {
+      this.onHover(surf);
       this.session.movePointLive(this._dragPoint, surf.point);
       this._dragMoved = true;
       this.viewer.setHighlight(this._dragPoint, this.session.points);
@@ -268,6 +272,7 @@ export class Interactor {
   _hover(event) {
     const surf = this._pickSurface(event);
     this.lastHit = surf ? surf.point : null;
+    this.onHover(surf);
     const mode = this.session.mode;
     if (mode === Mode.DRAW) {
       this.viewer.setHover(surf ? surf.point : null, surf ? surf.snap : null);
@@ -288,6 +293,7 @@ export class Interactor {
 
   _clearHover() {
     this.lastHit = null;
+    this.onHover(null);
     this.viewer.setHover(null, null);
     this.viewer.setHighlight(null, this.session.points);
   }

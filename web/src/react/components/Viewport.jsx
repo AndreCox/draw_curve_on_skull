@@ -25,11 +25,29 @@ export default function Viewport({
   onLoadStlBuffer,
 }) {
   const containerRef = useRef(null);
+  const hudRef = useRef(null);
   const [dragOver, setDragOver] = useState(false);
 
   useEffect(() => {
     const viewer = new Viewer(containerRef.current);
-    const interactor = new Interactor({ viewer, session, onStatus });
+    const interactor = new Interactor({
+      viewer,
+      session,
+      onStatus,
+      // Direct DOM write (no React state): the hover feed fires at pointer
+      // rate and must never trigger a re-render of the app tree.
+      onHover: (surf) => {
+        const el = hudRef.current;
+        if (!el) return;
+        if (surf) {
+          const [x, y, z] = surf.point;
+          el.textContent = `X ${x.toFixed(2)}  Y ${y.toFixed(2)}  Z ${z.toFixed(2)} mm`;
+          el.style.opacity = "1";
+        } else {
+          el.style.opacity = "0";
+        }
+      },
+    });
     viewer.start();
     onApp({ viewer, interactor });
     return () => {
@@ -68,6 +86,14 @@ export default function Viewport({
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-[5] bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(20,22,29,0.10)_100%)]"
+      />
+
+      {/* Live surface coordinates under the cursor (bottom-right, clear
+          of the axis gizmo). Written imperatively by the Interactor. */}
+      <div
+        ref={hudRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute right-3 bottom-3 z-[6] rounded-lg border border-line/60 bg-chrome/85 px-2.5 py-1.5 font-mono text-[0.7rem] tracking-wide text-dim opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-150 tabular-nums"
       />
 
       {loading && (
