@@ -124,7 +124,7 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
       {/* Brand */}
       <div className="flex items-center gap-2.5 pr-1">
         <div className="h-8 w-8 shrink-0 overflow-hidden rounded-[9px] bg-black shadow-sm">
-          <img src="/brand/brand-mark.svg" alt="" className="h-full w-full object-cover" />
+          <img src="/brand/brand-mark-dark.svg" alt="" className="h-full w-full object-cover" />
         </div>
         <div className="leading-tight">
           <div className="text-[0.9rem] font-semibold tracking-tight text-ink">

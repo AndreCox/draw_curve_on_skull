@@ -47,7 +47,7 @@ export default function Sidebar({ session, app, skullInfo }) {
 
   return (
     <aside className="flex w-[320px] max-w-[45vw] shrink-0 flex-col gap-3.5 overflow-hidden bg-canvas p-3.5">
-      <Card icon={<span className="grid h-[18px] w-[18px] place-items-center overflow-hidden rounded-[4px] bg-black"><img src="/brand/brand-mark-chip.svg" alt="" className="h-full w-full" /></span>} title="Specimen" num="01">
+      <Card icon={<span className="grid h-[18px] w-[18px] place-items-center overflow-hidden rounded-[4px] bg-black"><img src="/brand/brand-mark-chip-dark.svg" alt="" className="h-full w-full" /></span>} title="Specimen" num="01">
         <div className="truncate text-[0.85rem] font-semibold tracking-tight text-ink" title={skullName}>
           {skullName || skullInfo}
         </div>
