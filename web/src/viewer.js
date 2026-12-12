@@ -11,7 +11,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { acceleratedRaycast, computeBoundsTree } from "three-mesh-bvh";
-import { surfaceNormalAt } from "./geometry.js";
 
 const SKULL_COLOR = 0xebd9bf;
 const POINT_COLOR = 0xffff00;
@@ -24,7 +23,7 @@ const BACKGROUND = 0xf6f6f4;
 
 const POINT_RADIUS_MM = 1.7;
 const BURR_RADIUS_MM = 2.2;
-const CURVE_RADIUS_MM = 0.85;
+const CURVE_RADIUS_MM = 1.2;
 
 export class Viewer {
   constructor(container) {
@@ -267,34 +266,21 @@ export class Viewer {
    * finished curve and the live preview. Returns { mesh, vecs }.
    */
   _buildTubeMesh(fit, mesh, radius, material) {
-    // Lift the tube slightly off the surface along the local normal so it
-    // does not dash/z-fight into the mesh (display only — the exported
-    // curve data stays exactly on the surface). STL winding order is not
-    // guaranteed to face outward, so flip any normal pointing away from
-    // the camera: the display tube must sit on the visible side.
-    // Lift the tube centreline just over a full radius off the surface so
-    // the tube body clears the mesh (polygonOffset alone z-fights on the
-    // thin shell); 1.1r keeps the visible curve on top of the cling wrap.
-    const LIFT = radius * 1.1;
-    const cam = this.camera.position;
-    const vecs = fit.points.map((p) => {
-      const v = new THREE.Vector3(p[0], p[1], p[2]);
-      if (mesh) {
-        const n = surfaceNormalAt([p[0], p[1], p[2]], mesh);
-        const toCam =
-          n[0] * (cam.x - p[0]) +
-          n[1] * (cam.y - p[1]) +
-          n[2] * (cam.z - p[2]);
-        const s = toCam < 0 ? -1 : 1;
-        v.x += n[0] * s * LIFT;
-        v.y += n[1] * s * LIFT;
-        v.z += n[2] * s * LIFT;
-      }
-      return v;
-    });
+    // The fit is cling-wrapped ONTO the outer surface (distMax ~1 mm), so a
+    // tube centred on it already reads as a clean ridge sitting on the bone —
+    // no geometric lift needed. Earlier builds lifted the centreline along the
+    // local surface normal to "clear" the mesh, but facet normals on a scanned
+    // shell jitter ~44 deg between neighbours (up to 180 deg), so the lift
+    // direction zig-zagged and knotted the tube into the old "lumpy" look.
+    // Instead the tube RADIUS (CURVE_RADIUS_MM) exceeds the scan-noise
+    // amplitude, so bone can never poke back through, and polygonOffset on
+    // the material wins the depth test at the tangent. Display only — the
+    // exported curve data is the fit itself.
+    const vecs = fit.points.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
     const curve = new THREE.CatmullRomCurve3(vecs, false, "catmullrom", 0.5);
-    // 12 radial segments keep the tube round even at close zoom.
-    const tube = new THREE.TubeGeometry(curve, Math.min(vecs.length, 600), radius, 12, false);
+    // 20 radial segments keep the tube round even at close zoom (12 showed a
+    // faceted silhouette when magnified).
+    const tube = new THREE.TubeGeometry(curve, Math.min(vecs.length, 600), radius, 20, false);
     return { mesh: new THREE.Mesh(tube, material), vecs };
   }
 
