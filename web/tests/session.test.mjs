@@ -139,6 +139,48 @@ test("nearestPointIndex picks the closest point", () => {
   assert.equal(new CurveSession().nearestPointIndex([0, 0, 0]), -1);
 });
 
+test("nearestPointIndex honours a max-distance guard", () => {
+  const s = new CurveSession();
+  s.addPoint([0, 0, 0]);
+  s.addPoint([10, 0, 0]);
+  assert.equal(s.nearestPointIndex([9, 1, 0], 5), 1);
+  assert.equal(s.nearestPointIndex([5, 0, 0], 4), -1); // ~5 mm from both
+  assert.equal(s.nearestPointIndex([5, 0, 0]), 0); // unguarded: nearest wins
+});
+
+test("drag-move: one undo entry for the whole drag", () => {
+  const s = new CurveSession(planeMesh());
+  s.addPoint([0, 0, 0]);
+  s.addPoint([5, 0, 0]);
+  const depth = s.undoStack.length;
+  s.movePointLive(1, [5, 1, 0]);
+  s.movePointLive(1, [5, 2, 0]);
+  assert.deepEqual(s.points[1], [5, 2, 0]);
+  assert.equal(s.undoStack.length, depth); // live moves push no undo entries
+  s.commitDrag();
+  assert.equal(s.undoStack.length, depth + 1); // exactly one entry per drag
+  s.undo();
+  assert.deepEqual(s.points[1], [5, 0, 0]); // restored to the pre-drag spot
+});
+
+test("cancelDrag restores the pre-drag position", () => {
+  const s = new CurveSession(planeMesh());
+  s.addPoint([0, 0, 0]);
+  s.movePointLive(0, [3, 0, 0]);
+  s.cancelDrag();
+  assert.deepEqual(s.points[0], [0, 0, 0]);
+  assert.equal(s.undoStack.length, 1); // only the add
+});
+
+test("commitDrag without movement pushes nothing", () => {
+  const s = new CurveSession(planeMesh());
+  s.addPoint([0, 0, 0]);
+  s.movePointLive(0, [0, 0, 0]); // same position
+  const depth = s.undoStack.length;
+  s.commitDrag();
+  assert.equal(s.undoStack.length, depth);
+});
+
 test("onChange listeners fire on edits", () => {
   const s = new CurveSession();
   let n = 0;

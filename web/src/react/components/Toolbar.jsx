@@ -28,7 +28,7 @@ const MODES = [
     m: Mode.MOVE,
     label: "Move",
     Icon: MoveIcon,
-    hint: "Move mode — click a point, then its new spot",
+    hint: "Move mode — drag points along the skull to reposition them",
   },
   {
     m: Mode.DELETE,

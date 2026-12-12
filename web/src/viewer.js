@@ -109,7 +109,7 @@ export class Viewer {
         depthTest: false,
       })
     );
-    this._halo.scale.setScalar(2.6);
+    this._halo.scale.setScalar(3.2);
     this._halo.visible = false;
     this._halo.renderOrder = 997;
     this.hoverGroup.add(this._halo);

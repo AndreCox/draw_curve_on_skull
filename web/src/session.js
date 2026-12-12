@@ -34,6 +34,7 @@ export class CurveSession {
     this.fit = null; // { points, sMm, lengthMm } | null
     this.preview = null; // provisional fit while drawing (live preview tube)
     this.undoStack = [];
+    this._drag = null; // in-flight drag-move: { index, old } | null
     this.message = null; // transient status text; UI consumes via takeMessage()
     this.version = 0; // bumped on every _emit (React useSyncExternalStore snapshot)
     this._listeners = [];
@@ -82,6 +83,42 @@ export class CurveSession {
     this._afterEdit(`Point ${index + 1} moved.`);
   }
 
+  /**
+   * Live drag update: no undo entry and no message per move (the first
+   * call of a drag stashes the pre-drag position). commitDrag() pushes a
+   * single undo entry; cancelDrag() restores the pre-drag position.
+   */
+  movePointLive(index, p) {
+    if (index < 0 || index >= this.points.length) return;
+    if (!this._drag) this._drag = { index, old: this.points[index] };
+    this.points[index] = [p[0], p[1], p[2]];
+    this._refitIfVisible();
+    this._emit();
+  }
+
+  commitDrag() {
+    if (!this._drag) return;
+    const { index, old } = this._drag;
+    this._drag = null;
+    const cur = this.points[index];
+    const moved =
+      !cur || old[0] !== cur[0] || old[1] !== cur[1] || old[2] !== cur[2];
+    if (moved) {
+      this._pushUndo({ type: "move", index, old });
+      this.message = `Point ${index + 1} moved.`;
+    }
+    this._emit();
+  }
+
+  cancelDrag() {
+    if (!this._drag) return;
+    const { index, old } = this._drag;
+    this._drag = null;
+    this.points[index] = old;
+    this._refitIfVisible();
+    this._emit();
+  }
+
   deletePoint(index) {
     if (index < 0 || index >= this.points.length) return;
     const point = this.points[index];
@@ -101,10 +138,14 @@ export class CurveSession {
     this._afterEdit("All points cleared.");
   }
 
-  /** Index of the point nearest to p (3D distance, mm), or -1. */
-  nearestPointIndex(p) {
+  /**
+   * Index of the point nearest to p (3D distance, mm), or -1. With
+   * maxDistMm, points farther away are ignored — MOVE/DELETE clicks far
+   * from any point must not grab or destroy the globally nearest one.
+   */
+  nearestPointIndex(p, maxDistMm = Infinity) {
     let best = -1;
-    let bestD = Infinity;
+    let bestD = maxDistMm * maxDistMm;
     for (let i = 0; i < this.points.length; i++) {
       const q = this.points[i];
       const d =

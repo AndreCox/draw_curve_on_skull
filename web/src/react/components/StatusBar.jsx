@@ -3,7 +3,7 @@ import { Mode } from "../../session.js";
 const MODE_HINTS = {
   [Mode.IDLE]: "Pick a mode to start editing.",
   [Mode.DRAW]: "Click on the skull to add points · right-click to finish",
-  [Mode.MOVE]: "Click near a point, then click where it should move to.",
+  [Mode.MOVE]: "Drag a point along the skull to move it · click near one to nudge",
   [Mode.DELETE]: "Click near the point you want to delete.",
 };
 

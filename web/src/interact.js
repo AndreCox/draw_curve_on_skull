@@ -26,6 +26,8 @@ import { chooseSurfaceHit } from "./pickfilter.js";
 import { nearestSurfaceOnRay } from "./nearmiss.js";
 
 export const CLICK_TOLERANCE_LOGICAL_PX = 4.0;
+/** Max distance (mm, world) from a click to a point for MOVE/DELETE. */
+export const PICK_RADIUS_MM = 8.0;
 
 export class Interactor {
   constructor({ viewer, session, onStatus }) {
@@ -34,6 +36,8 @@ export class Interactor {
     this.onStatus = onStatus || (() => {});
     this.lastHit = null; // last hover surface point [x,y,z] | null
     this._down = null; // { x, y, button }
+    this._dragPoint = null; // point index being drag-moved (MOVE mode) | null
+    this._dragMoved = false;
     this._raycaster = new THREE.Raycaster();
     this._pointer = new THREE.Vector2();
     this._hoverPending = null;
@@ -128,9 +132,41 @@ export class Interactor {
 
   _onDown(event) {
     this._down = { x: event.clientX, y: event.clientY, button: event.button };
+    // MOVE mode: a left-press within PICK_RADIUS_MM of a point grabs it for
+    // drag-moving; OrbitControls stay off until release.
+    if (event.button === 0 && this.session.mode === Mode.MOVE) {
+      const surf = this._pickSurface(event);
+      if (surf) {
+        const i = this.session.nearestPointIndex(surf.point, PICK_RADIUS_MM);
+        if (i >= 0) {
+          this._dragPoint = i;
+          this._dragMoved = false;
+          this.viewer.controls.enabled = false;
+          const dom = this.viewer.renderer.domElement;
+          if (event.pointerId != null && dom.setPointerCapture) {
+            try {
+              dom.setPointerCapture(event.pointerId);
+            } catch {
+              /* synthetic events have no capturable pointer */
+            }
+          }
+        }
+      }
+    }
   }
 
   _onUp(event) {
+    if (this._dragPoint != null) {
+      this._dragPoint = null;
+      this.viewer.controls.enabled = true;
+      if (this._dragMoved) {
+        this.session.commitDrag();
+        this.viewer.setHighlight(null, this.session.points);
+        this._down = null;
+        return;
+      }
+      // Grabbed but never moved: fall through and treat the gesture as a click.
+    }
     if (!this._down) return;
     const moved = Math.hypot(event.clientX - this._down.x, event.clientY - this._down.y);
     const button = this._down.button;
@@ -162,17 +198,37 @@ export class Interactor {
             : "";
       this.session.addPoint(p, note);
     } else if (mode === Mode.MOVE) {
-      const i = this.session.nearestPointIndex(p);
+      const i = this.session.nearestPointIndex(p, PICK_RADIUS_MM);
       if (i >= 0) this.session.movePoint(i, p);
-      else this.onStatus("No points yet — draw some first.");
+      else
+        this.onStatus(
+          this.session.points.length === 0
+            ? "No points yet — draw some first."
+            : `No point within ${PICK_RADIUS_MM} mm — click closer to a point, or drag it.`
+        );
     } else if (mode === Mode.DELETE) {
-      const i = this.session.nearestPointIndex(p);
+      const i = this.session.nearestPointIndex(p, PICK_RADIUS_MM);
       if (i >= 0) this.session.deletePoint(i);
-      else this.onStatus("No points to delete.");
+      else
+        this.onStatus(
+          this.session.points.length === 0
+            ? "No points to delete."
+            : `No point within ${PICK_RADIUS_MM} mm — click closer to a point.`
+        );
     }
   }
 
   _onMove(event) {
+    if (this._dragPoint != null) {
+      // Drag-moving a point: follow the surface under the pointer.
+      const surf = this._pickSurface(event);
+      if (surf) {
+        this.session.movePointLive(this._dragPoint, surf.point);
+        this._dragMoved = true;
+        this.viewer.setHighlight(this._dragPoint, this.session.points);
+      }
+      return;
+    }
     if (this._down) return; // dragging: orbit/pan owns the pointer
     this._hoverPending = { clientX: event.clientX, clientY: event.clientY };
     if (this._hoverScheduled) return;
@@ -193,9 +249,10 @@ export class Interactor {
       this.viewer.setHover(surf ? surf.point : null, surf ? surf.snap : null);
       this.viewer.setHighlight(null, this.session.points);
     } else if (mode === Mode.MOVE || mode === Mode.DELETE) {
+      // Halo only on grabbable points (within PICK_RADIUS_MM).
       this.viewer.setHover(null, null);
       if (surf) {
-        const i = this.session.nearestPointIndex(surf.point);
+        const i = this.session.nearestPointIndex(surf.point, PICK_RADIUS_MM);
         this.viewer.setHighlight(i >= 0 ? i : null, this.session.points);
       } else {
         this.viewer.setHighlight(null, this.session.points);
