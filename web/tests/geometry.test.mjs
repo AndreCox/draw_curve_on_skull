@@ -6,6 +6,8 @@ import {
   flattenPoints,
   projectPointToMesh,
   fitCurve,
+  fitCurveLegacy,
+  facetNormalAt,
   MIN_CLICK_SPACING_MM,
 } from "../src/geometry.js";
 
@@ -102,4 +104,116 @@ test("fitCurve smooths: window-21 average flattens spikes", () => {
 
 test("spacing constant matches the Python core", () => {
   assert.equal(MIN_CLICK_SPACING_MM, 0.1);
+});
+
+// Thin curved shell — a "cranial bone" analogue: dome top z = f(x, y),
+// bottom wall 1.2 mm below it, over [0,20]². A chord between widely spaced
+// clicks on the dome sags ~1.9 mm below the top surface — deeper than half
+// the shell — so nearest-centroid projection coin-flips to the inner wall.
+// That is the legacy failure the user saw as "the curve goes under and
+// through the skull". Pass holeR > 0 to punch a circular hole of that
+// radius through both walls at the dome centre (10, 10).
+function domeShell(holeR = 0) {
+  const N = 16;
+  const S = 20;
+  const TH = 1.2;
+  const f = (x, y) => 6 - 0.015 * ((x - 10) ** 2 + (y - 10) ** 2);
+  const step = S / N;
+  const tris = [];
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const x0 = i * step;
+      const x1 = (i + 1) * step;
+      const y0 = j * step;
+      const y1 = (j + 1) * step;
+      if (holeR > 0 && Math.hypot((x0 + x1) / 2 - 10, (y0 + y1) / 2 - 10) < holeR) continue;
+      // top wall
+      tris.push(x0, y0, f(x0, y0), x1, y0, f(x1, y0), x1, y1, f(x1, y1));
+      tris.push(x0, y0, f(x0, y0), x1, y1, f(x1, y1), x0, y1, f(x0, y1));
+      // bottom wall
+      tris.push(x0, y0, f(x0, y0) - TH, x1, y1, f(x1, y1) - TH, x1, y0, f(x1, y0) - TH);
+      tris.push(x0, y0, f(x0, y0) - TH, x0, y1, f(x0, y1) - TH, x1, y1, f(x1, y1) - TH);
+    }
+  }
+  return { mesh: meshFromFacets(new Float64Array(tris), tris.length / 9), f };
+}
+
+test("fitCurve hugs a thin curved shell where the legacy fit buries it", () => {
+  const { mesh, f } = domeShell();
+  // Two clicks 22.6 mm apart across the dome apex: the chord sags 1.9 mm,
+  // deeper than half the 1.2 mm shell thickness.
+  const clicks = [
+    [2, 2, f(2, 2)],
+    [18, 18, f(18, 18)],
+  ];
+
+  // Legacy pipeline: the deep chord points project to the INNER wall.
+  const leg = fitCurveLegacy(clicks, mesh);
+  let maxBurial = 0;
+  for (const p of leg.points) {
+    maxBurial = Math.max(maxBurial, f(p[0], p[1]) - p[2]);
+  }
+  assert.ok(maxBurial > 0.5, `legacy max burial ${maxBurial}`);
+
+  // v2 cling wrap: every point on (or within 0.4 mm of) the TOP surface.
+  const fit = fitCurve(clicks, mesh);
+  let maxOff = 0;
+  for (const p of fit.points) {
+    maxOff = Math.max(maxOff, Math.abs(p[2] - f(p[0], p[1])));
+  }
+  assert.ok(maxOff < 0.4, `max offset ${maxOff}`);
+
+  // Passes through (or very near) the clicks.
+  for (const c of clicks) {
+    let dMin = Infinity;
+    for (const p of fit.points) {
+      dMin = Math.min(dMin, Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]));
+    }
+    assert.ok(dMin < 0.3, `click ${c} is ${dMin} mm from the curve`);
+  }
+
+  // Hugging the dome is slightly longer than the 22.6 mm chord.
+  assert.ok(fit.lengthMm > 22.5 && fit.lengthMm < 24.5, `L=${fit.lengthMm}`);
+});
+
+test("fitCurve bridges a hole in a thin shell instead of collapsing into it", () => {
+  // Hole of radius 4 mm through both walls at (10, 10); the chord runs
+  // along x = 10 straight across the void. Legacy flings the curve onto
+  // the rim (it collapses laterally into the opening); v2 must leave the
+  // chord points floating over the void so the span bridges taut.
+  const { mesh, f } = domeShell(4);
+  const clicks = [
+    [10, 3, f(10, 3)],
+    [10, 17, f(10, 17)],
+  ];
+  const chordZ = f(10, 3); // both clicks level -> horizontal chord
+  const fit = fitCurve(clicks, mesh);
+
+  let nOver = 0;
+  let maxDev = 0;
+  let minZ = Infinity;
+  for (const p of fit.points) {
+    if (Math.hypot(p[0] - 10, p[1] - 10) < 3) {
+      nOver++;
+      maxDev = Math.max(maxDev, Math.abs(p[2] - chordZ));
+      minZ = Math.min(minZ, p[2]);
+    }
+  }
+  // The bridge stays over the hole (not flung sideways onto the rim) ...
+  assert.ok(nOver > 100, `only ${nOver} points remain over the hole`);
+  // ... near the chord (taut span) ...
+  assert.ok(maxDev < 0.5, `bridge deviates ${maxDev} mm from the chord`);
+  // ... and never sinks below it toward the missing inner wall.
+  assert.ok(minZ >= chordZ - 0.1, `bridge sinks to z=${minZ} (chord ${chordZ})`);
+});
+
+test("facetNormalAt returns winding normals and survives degenerate facets", () => {
+  const mesh = quadMesh();
+  const n0 = facetNormalAt(mesh, 0);
+  const n1 = facetNormalAt(mesh, 1);
+  assert.ok(Math.abs(n0[2] - 1) < 1e-12 && Math.abs(n0[0]) < 1e-12);
+  assert.ok(Math.abs(n1[2] - 1) < 1e-12);
+  // Degenerate facet (collinear vertices) -> safe fallback.
+  const deg = meshFromFacets(new Float64Array([0, 0, 0, 1, 1, 1, 2, 2, 2]), 1);
+  assert.deepEqual(facetNormalAt(deg, 0), [0, 0, 1]);
 });

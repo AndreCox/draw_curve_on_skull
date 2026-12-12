@@ -9,7 +9,7 @@
  */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { meshFromFacets, fitCurve } from "../src/geometry.js";
+import { meshFromFacets, fitCurveLegacy } from "../src/geometry.js";
 import { buildResultZip, pointsCsv, curveCsv, cameraJson } from "../src/export.js";
 import { matWrite5 } from "../src/matwrite.js";
 
@@ -50,7 +50,7 @@ function parseStl(buf) {
 
 const { positions, nFacets } = parseStl(readFileSync(input.stlPath));
 const mesh = meshFromFacets(positions, nFacets);
-const fit = fitCurve(input.points, mesh);
+const fit = fitCurveLegacy(input.points, mesh);
 
 const fakeCamera = {
   position: { x: 1, y: 2, z: 3 },

@@ -142,3 +142,78 @@ export function kdNearest(tree, q) {
   visit(root);
   return bestI;
 }
+
+/**
+ * Indices of the k facet centroids nearest to q = [qx, qy, qz], sorted by
+ * distance (ties resolve to the smaller centroid index, like kdNearest).
+ * k >= n returns every index sorted. Used by the side-aware hug pass:
+ * the correct-wall facet may not be the single nearest centroid, but it
+ * is always among the k nearest for realistic inputs.
+ */
+export function kdNearestK(tree, q, k) {
+  const { centroids, idx, root, axis, left, right, start, end, splitVal } = tree;
+  const n = (centroids.length / 3) | 0;
+  const kk = Math.max(1, Math.min(k | 0, n));
+  const candI = new Int32Array(kk); // kept sorted by (d2 asc, index asc)
+  const candD = new Float64Array(kk);
+  let count = 0;
+
+  function consider(pointIndex) {
+    const o = pointIndex * 3;
+    const dx = centroids[o] - q[0];
+    const dy = centroids[o + 1] - q[1];
+    const dz = centroids[o + 2] - q[2];
+    const d = dx * dx + dy * dy + dz * dz;
+    if (count < kk) {
+      let j = count++;
+      while (
+        j > 0 &&
+        (candD[j - 1] > d || (candD[j - 1] === d && candI[j - 1] > pointIndex))
+      ) {
+        candD[j] = candD[j - 1];
+        candI[j] = candI[j - 1];
+        j--;
+      }
+      candD[j] = d;
+      candI[j] = pointIndex;
+      return;
+    }
+    // Full: evict the worst slot only when the newcomer beats it.
+    const worstI = candI[kk - 1];
+    if (d > candD[kk - 1] || (d === candD[kk - 1] && worstI < pointIndex)) return;
+    let j = kk - 1;
+    while (
+      j > 0 &&
+      (candD[j - 1] > d || (candD[j - 1] === d && candI[j - 1] > pointIndex))
+    ) {
+      candD[j] = candD[j - 1];
+      candI[j] = candI[j - 1];
+      j--;
+    }
+    candD[j] = d;
+    candI[j] = pointIndex;
+  }
+
+  function visit(id) {
+    const ax = axis[id];
+    if (ax < 0) {
+      for (let i = start[id]; i < end[id]; i++) consider(idx[i]);
+      return;
+    }
+    const pivotVal = splitVal[id];
+    const qv = q[ax];
+    const goLeft = qv < pivotVal;
+    const near = goLeft ? left[id] : right[id];
+    const far = goLeft ? right[id] : left[id];
+    visit(near);
+    const dp = qv - pivotVal;
+    // Prune the far subtree when even its closest possible point cannot
+    // beat the current k-th best (<= keeps exact ties).
+    if (count < kk || dp * dp <= candD[kk - 1]) visit(far);
+  }
+
+  visit(root);
+  const out = new Array(count);
+  for (let i = 0; i < count; i++) out[i] = candI[i];
+  return out;
+}

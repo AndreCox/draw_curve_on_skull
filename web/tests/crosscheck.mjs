@@ -6,7 +6,7 @@
  * Usage: node web/tests/crosscheck.mjs <clicked_points.csv> <skull.stl>
  */
 import { readFileSync } from "node:fs";
-import { meshFromFacets, fitCurve } from "../src/geometry.js";
+import { meshFromFacets, fitCurveLegacy } from "../src/geometry.js";
 
 const [csvPath, stlPath] = process.argv.slice(2);
 if (!csvPath || !stlPath) {
@@ -48,7 +48,7 @@ const rows = readFileSync(csvPath, "utf8")
 
 const { positions, nFacets } = parseStl(readFileSync(stlPath));
 const mesh = meshFromFacets(positions, nFacets);
-const fit = fitCurve(rows, mesh);
+const fit = fitCurveLegacy(rows, mesh);
 
 console.log(
   JSON.stringify({

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildKdTree, kdNearest } from "../src/kdtree.js";
+import { buildKdTree, kdNearest, kdNearestK } from "../src/kdtree.js";
 
 // Deterministic LCG so failures reproduce.
 function lcg(seed) {
@@ -64,4 +64,43 @@ test("kd-tree handles clustered duplicates", () => {
   const tree = buildKdTree(pts);
   assert.ok(kdNearest(tree, [1.2, 1, 1]) < 1000);
   assert.equal(kdNearest(tree, [9, 9, 9]), 999);
+});
+
+test("kdNearestK matches brute force (sorted, tie-broken by index)", () => {
+  const rand = lcg(123);
+  const n = 1500;
+  const pts = new Float64Array(n * 3);
+  for (let i = 0; i < n * 3; i++) pts[i] = rand() * 60 - 30;
+  const tree = buildKdTree(pts);
+
+  const qrand = lcg(9);
+  for (let q = 0; q < 60; q++) {
+    const query = [qrand() * 80 - 40, qrand() * 80 - 40, qrand() * 80 - 40];
+    for (const k of [1, 5, 20]) {
+      const got = kdNearestK(tree, query, k);
+      const all = [];
+      for (let i = 0; i < n; i++) {
+        const dx = pts[i * 3] - query[0];
+        const dy = pts[i * 3 + 1] - query[1];
+        const dz = pts[i * 3 + 2] - query[2];
+        all.push([dx * dx + dy * dy + dz * dz, i]);
+      }
+      all.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const want = all.slice(0, k).map((e) => e[1]);
+      assert.deepEqual(got, want, `query ${q} k=${k}`);
+    }
+  }
+});
+
+test("kdNearestK breaks distance ties by facet index", () => {
+  const pts = new Float64Array(3000);
+  for (let i = 0; i < 1000; i++) {
+    pts[i * 3] = 1; pts[i * 3 + 1] = 1; pts[i * 3 + 2] = 1;
+  }
+  pts[2997] = 9; pts[2998] = 9; pts[2999] = 9;
+  const tree = buildKdTree(pts);
+  // 1000 exact ties at the query -> ascending facet indices.
+  assert.deepEqual(kdNearestK(tree, [1, 1, 1], 5), [0, 1, 2, 3, 4]);
+  // k larger than n returns every point, still sorted.
+  assert.equal(kdNearestK(tree, [1, 1, 1], 5000).length, 1000);
 });

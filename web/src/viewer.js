@@ -272,7 +272,10 @@ export class Viewer {
     // curve data stays exactly on the surface). STL winding order is not
     // guaranteed to face outward, so flip any normal pointing away from
     // the camera: the display tube must sit on the visible side.
-    const LIFT = radius * 0.9;
+    // Lift the tube centreline just over a full radius off the surface so
+    // the tube body clears the mesh (polygonOffset alone z-fights on the
+    // thin shell); 1.1r keeps the visible curve on top of the cling wrap.
+    const LIFT = radius * 1.1;
     const cam = this.camera.position;
     const vecs = fit.points.map((p) => {
       const v = new THREE.Vector3(p[0], p[1], p[2]);

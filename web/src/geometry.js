@@ -12,12 +12,136 @@
  * Points are [x, y, z] arrays (mm). Meshes come from meshFromStlGeometry().
  */
 
-import { buildKdTree, kdNearest } from "./kdtree.js";
+import { buildKdTree, kdNearest, kdNearestK } from "./kdtree.js";
 import { notAKernelCubic, pchip, linear } from "./spline.js";
 
 export const MIN_CLICK_SPACING_MM = 0.1;
 export const DEFAULT_N_SAMPLES = 400;
 export const DEFAULT_SMOOTH_WINDOW = 21;
+/** Max chord length (mm) when densifying the click polyline for the hug fit. */
+export const SUBDIV_MM = 2.5;
+
+/**
+ * Side-aware hug search width: when a dense chord point's nearest facet is
+ * on the wrong wall (the chord sagged deeper than half the shell
+ * thickness), the HUG_KNN_K nearest facet centroids are collected, the
+ * ones facing away from the anchor click's normal are dropped, and the
+ * point is projected onto the surviving facet whose closest point to it is
+ * nearest. The clicked wall's facets sit within the K nearest centroids
+ * for any realistic click spacing.
+ */
+const HUG_KNN_K = 20;
+/** A facet counts as "same side as the anchor" when normal·anchor > this. */
+const SIDE_DOT_MIN = 0.15;
+/**
+ * Fast-path distance (mm). A dense point whose nearest facet is on the
+ * clicked wall AND within this range just hugs it. Deeper or farther
+ * points need the directional search below.
+ */
+const HUG_SHALLOW_MAX_MM = 3.0;
+/**
+ * Outwardness cosine (0..1). A K-nearest candidate only counts as "the
+ * clicked wall above" when its closest point to the dense point lies
+ * roughly ALONG the anchor normal. A hole's rim is sideways (cos ~0) —
+ * hugging onto it would drag the curve into the opening; the wall above
+ * a sunken chord point is straight out (cos ~1).
+ */
+const HUG_OUTWARD_MIN = 0.5;
+/**
+ * Ray-march parameters (mm). When K-nearest cannot reach the clicked
+ * wall — wide click spacing over a curved vault sags the chord 8-15 mm
+ * below the surface, far beyond K-nearest range — the hug steps along
+ * the anchor normal until it lands within HUG_MARCH_EPS of a same-side
+ * facet. If nothing same-side lies along the normal within
+ * HUG_MARCH_MAX, the point floats over a true void: it stays on the
+ * chord and the curve bridges the gap taut, like cling film stretched
+ * over a chip.
+ */
+const HUG_MARCH_STEP_MM = 0.8;
+const HUG_MARCH_EPS_MM = 0.5;
+const HUG_MARCH_MAX_MM = 20;
+/**
+ * Radial-fallback march range (mm). The anchor-normal march fails when a
+ * click landed on an undercut facet whose normal points INTO the skull —
+ * every dense point anchored to that click then marches the wrong way.
+ * The fallback marches radially outward from the skull centroid instead,
+ * which always points at the enclosing wall for a point inside the cranial
+ * cavity. Chords that sag deep into the cavity can sit 20-25 mm below the
+ * vault, so the radial range is longer than the anchor range.
+ */
+const HUG_RADIAL_MAX_MM = 30;
+
+/**
+ * Ray-march from p along the unit anchor normal a, stopping at the first
+ * same-side facet whose surface lies within HUG_MARCH_EPS of a march
+ * position. Wrong-side facets (the inner table of a thin shell, passed
+ * through on the way up) are skipped — the march continues until it
+ * reaches the clicked wall. Returns null when nothing same-side lies
+ * along the normal within HUG_MARCH_MAX: the point floats over a void.
+ */
+function marchAlongNormal(p, a, mesh) {
+  const maxSteps = Math.ceil(HUG_MARCH_MAX_MM / HUG_MARCH_STEP_MM);
+  for (let s = 1; s <= maxSteps; s++) {
+    const t = s * HUG_MARCH_STEP_MM;
+    const q = [p[0] + a[0] * t, p[1] + a[1] * t, p[2] + a[2] * t];
+    const f = kdNearest(mesh.tree, q);
+    const qf = projectOntoFacet(q, mesh, f);
+    if (dist3(qf, q) > HUG_MARCH_EPS_MM) continue; // no bone at this step
+    const nf = facetNormalAt(mesh, f);
+    if (nf[0] * a[0] + nf[1] * a[1] + nf[2] * a[2] > SIDE_DOT_MIN) return qf;
+    // Wrong wall (inner table): keep marching toward the clicked wall.
+  }
+  return null;
+}
+
+/**
+ * Vertex centroid of the mesh, computed once and cached on the mesh object.
+ * For a skull this sits inside the cranial cavity — the natural "inside"
+ * reference for deciding which way is outward.
+ */
+function meshCentroid(mesh) {
+  if (mesh.centroid) return mesh.centroid;
+  const pos = mesh.positions;
+  let cx = 0, cy = 0, cz = 0;
+  for (let i = 0; i < pos.length; i += 3) {
+    cx += pos[i];
+    cy += pos[i + 1];
+    cz += pos[i + 2];
+  }
+  const m = pos.length / 3;
+  mesh.centroid = [cx / m, cy / m, cz / m];
+  return mesh.centroid;
+}
+
+/**
+ * Radial-fallback march: step outward from the skull centroid through p
+ * until a facet whose winding normal faces the march direction lies within
+ * HUG_MARCH_EPS. Marching away from the cavity, the first same-direction
+ * facet IS the enclosing wall (the inner table faces back toward the
+ * centroid and is skipped). Returns null when no wall lies within
+ * HUG_RADIAL_MAX — a true void, so the point bridges on the chord.
+ */
+function marchRadial(p, mesh) {
+  const centroid = meshCentroid(mesh);
+  const dx = p[0] - centroid[0];
+  const dy = p[1] - centroid[1];
+  const dz = p[2] - centroid[2];
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-6) return null; // degenerate: point at the centroid
+  const ux = dx / len, uy = dy / len, uz = dz / len;
+  const maxSteps = Math.ceil(HUG_RADIAL_MAX_MM / HUG_MARCH_STEP_MM);
+  for (let s = 1; s <= maxSteps; s++) {
+    const t = s * HUG_MARCH_STEP_MM;
+    const q = [p[0] + ux * t, p[1] + uy * t, p[2] + uz * t];
+    const f = kdNearest(mesh.tree, q);
+    const qf = projectOntoFacet(q, mesh, f);
+    if (dist3(qf, q) > HUG_MARCH_EPS_MM) continue; // no bone at this step
+    const nf = facetNormalAt(mesh, f);
+    if (nf[0] * ux + nf[1] * uy + nf[2] * uz > SIDE_DOT_MIN) return qf;
+    // Facet faces back toward the centroid (inner table): keep marching.
+  }
+  return null;
+}
 
 /**
  * Build the working mesh from flat facet positions (3 vertices per facet,
@@ -114,8 +238,17 @@ function closestOnSegment(p, a, b) {
  */
 export function projectPointToMesh(point, mesh, tree) {
   const t = tree || mesh.tree;
-  const index = kdNearest(t, point);
-  const o = index * 9;
+  return projectOntoFacet(point, mesh, kdNearest(t, point));
+}
+
+/**
+ * Plane-project `point` onto facet `f` of the mesh and clamp to the
+ * triangle — the facet math of projectPointToMesh(), with the facet given
+ * instead of found. Used by the side-aware hug pass (geometry.js) and the
+ * hole-entry backward march (nearmiss.js).
+ */
+export function projectOntoFacet(point, mesh, f) {
+  const o = f * 9;
   const va = [mesh.positions[o], mesh.positions[o + 1], mesh.positions[o + 2]];
   const vb = [mesh.positions[o + 3], mesh.positions[o + 4], mesh.positions[o + 5]];
   const vc = [mesh.positions[o + 6], mesh.positions[o + 7], mesh.positions[o + 8]];
@@ -169,14 +302,12 @@ export function projectPointToMesh(point, mesh, tree) {
 }
 
 /**
- * Outward (winding-order) normal of the mesh triangle nearest to `point`.
- * Additive display helper — used to lift curve tubes slightly off the
- * surface so they do not z-fight into the mesh. The fit math never calls
- * this; existing exports/semantics are unchanged.
+ * Outward (winding-order) unit normal of facet `f`; [0, 0, 1] when the
+ * facet is degenerate. Winding matches the STL file normals on validated
+ * scans (100% agreement on the reference skull).
  */
-export function surfaceNormalAt(point, mesh) {
-  const index = kdNearest(mesh.tree, point);
-  const o = index * 9;
+export function facetNormalAt(mesh, f) {
+  const o = f * 9;
   const va = [mesh.positions[o], mesh.positions[o + 1], mesh.positions[o + 2]];
   const vb = [mesh.positions[o + 3], mesh.positions[o + 4], mesh.positions[o + 5]];
   const vc = [mesh.positions[o + 6], mesh.positions[o + 7], mesh.positions[o + 8]];
@@ -193,10 +324,24 @@ export function surfaceNormalAt(point, mesh) {
 }
 
 /**
- * Fit a smooth curve through clicked points and project it onto the mesh.
- * Returns { points: [[x,y,z],...], sMm: Float64Array, lengthMm: number }.
+ * Outward (winding-order) normal of the mesh triangle nearest to `point`.
+ * Additive display helper — used to lift curve tubes slightly off the
+ * surface so they do not z-fight into the mesh. The fit math never calls
+ * this; existing exports/semantics are unchanged.
  */
-export function fitCurve(clickedRows, mesh, options = {}) {
+export function surfaceNormalAt(point, mesh) {
+  return facetNormalAt(mesh, kdNearest(mesh.tree, point));
+}
+
+/**
+ * Python/MATLAB-parity fit (legacy, kept for the crosscheck reference):
+ * spline through the clicks, project every sample, smooth. NOTE: this is the
+ * pipeline that buried the curve inside thin shells — wide chords sag below
+ * the surface and the nearest-centroid projection coin-flips between the
+ * outer and inner wall; smoothing then runs last with no re-projection.
+ * fitCurve() below is the cling-wrap replacement; see its doc comment.
+ */
+export function fitCurveLegacy(clickedRows, mesh, options = {}) {
   const nSamples = options.nSamples ?? DEFAULT_N_SAMPLES;
   const smoothWindow = options.smoothWindow ?? DEFAULT_SMOOTH_WINDOW;
   if (nSamples < 2) throw new Error("nSamples must be at least 2");
@@ -267,6 +412,217 @@ export function fitCurve(clickedRows, mesh, options = {}) {
     sMm,
     lengthMm: sMm[nSamples - 1],
   };
+}
+
+/**
+ * Cling-wrap fit (web v2 — the default). Returns
+ * { points: [[x,y,z],...], sMm: Float64Array, lengthMm: number }.
+ *
+ * Why not the legacy pipeline: a spline through widely spaced clicks sags
+ * below a thin shell by more than half its thickness, and the
+ * nearest-centroid projection then coin-flips between the outer and inner
+ * wall — the fitted curve ends up buried inside the skull ("goes under and
+ * through"). Smoothing ran last there too, sinking the curve a further
+ * ~0.1 mm below the surface with no re-projection.
+ *
+ * v2 instead densifies first: the click polyline is subdivided so every
+ * chord is <= SUBDIV_MM (2.5 mm), then each dense point is hugged onto the
+ * wall the clicks are on. The hug is side-aware: a chord point that sagged
+ * deep enough for its nearest centroid facet to be the INNER wall gets the
+ * K-nearest facets collected, the same-side ones (normal facing the anchor
+ * click) scored by closest-point distance, and is projected onto the best
+ * — so the curve wraps the near surface like cling film, bridging holes and
+ * depressions via edge clamps. The hugging polyline is resampled by arc
+ * length and smoothed with the Python-parity window-21 average, run last
+ * exactly like the reference pipeline (the hug already guarantees wall
+ * correctness, so no re-projection is needed — and re-projecting would
+ * re-introduce facet-edge clamp jumps that stretch the curve).
+ *
+ * Pure and camera-independent: identical inputs always give the identical
+ * curve (export-safe), and every step reuses the validated projection.
+ */
+export function fitCurve(clickedRows, mesh, options = {}) {
+  const nSamples = options.nSamples ?? DEFAULT_N_SAMPLES;
+  const smoothWindow = options.smoothWindow ?? DEFAULT_SMOOTH_WINDOW;
+  const subdivMm = options.subdivMm ?? SUBDIV_MM;
+  if (nSamples < 2) throw new Error("nSamples must be at least 2");
+  if (smoothWindow < 1) throw new Error("smoothWindow must be at least 1");
+
+  // Drop consecutive near-duplicate clicks (< 0.1 mm), like MATLAB/Python.
+  let pts = [];
+  for (let i = 0; i < clickedRows.length; i++) {
+    if (i === 0 || dist3(clickedRows[i], clickedRows[i - 1]) > MIN_CLICK_SPACING_MM) {
+      pts.push(clickedRows[i]);
+    }
+  }
+  if (pts.length < 2) throw new Error("at least 2 unique points are required");
+
+  // 1. Densify: subdivide every click segment into chords <= subdivMm.
+  //    Track which click each dense point belongs to — that click's
+  //    surface normal is the side anchor for the hug pass.
+  const dense = [pts[0]];
+  const anchorOf = [0];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const n = Math.max(1, Math.ceil(dist3(a, b) / subdivMm));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      dense.push([
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+      ]);
+      anchorOf.push(t < 0.5 ? i - 1 : i);
+    }
+  }
+
+  // 2. Side-aware hug. Each dense point is hugged onto the wall its clicks
+  //    are on. The side reference is the anchor click's outward normal —
+  //    but a click can land on an undercut facet whose winding normal
+  //    points INTO the skull, so an anchor failing the centroid "outer
+  //    wall" test is replaced by the centroid-radial direction. Shallow
+  //    points hug their nearest same-side facet; deeper points use
+  //    K-nearest facets filtered to outward ones; points beyond K-nearest
+  //    reach ray-march along the anchor normal, then radially from the
+  //    centroid. Nothing found means a true void — the point bridges on
+  //    the chord, taut like cling film over a chip.
+  const centroid = meshCentroid(mesh);
+  const clickNormals = pts.map((cp) => {
+    const f = kdNearest(mesh.tree, cp);
+    const nf = facetNormalAt(mesh, f);
+    const o = f * 3;
+    const outward =
+      nf[0] * (mesh.centroids[o] - centroid[0]) +
+      nf[1] * (mesh.centroids[o + 1] - centroid[1]) +
+      nf[2] * (mesh.centroids[o + 2] - centroid[2]);
+    if (outward > 0) return nf; // facet faces away from the cavity: outer wall
+    const rx = cp[0] - centroid[0];
+    const ry = cp[1] - centroid[1];
+    const rz = cp[2] - centroid[2];
+    const rl = Math.hypot(rx, ry, rz);
+    return rl > 1e-6 ? [rx / rl, ry / rl, rz / rl] : nf;
+  });
+  const hugged = new Array(dense.length);
+  for (let i = 0; i < dense.length; i++) {
+    const p = dense[i];
+    const a = clickNormals[anchorOf[i]];
+    const f0 = kdNearest(mesh.tree, p);
+    const q0 = projectOntoFacet(p, mesh, f0);
+    const n0 = facetNormalAt(mesh, f0);
+    if (
+      n0[0] * a[0] + n0[1] * a[1] + n0[2] * a[2] > SIDE_DOT_MIN &&
+      dist3(q0, p) <= HUG_SHALLOW_MAX_MM
+    ) {
+      hugged[i] = q0;
+      continue;
+    }
+    // Outward K-nearest candidates: same side as the anchor and closest
+    // point lying outward along it — a sideways closest point means a
+    // hole's rim, not bone to hug.
+    let bestQ = null;
+    let bestD = Infinity;
+    const cands = kdNearestK(mesh.tree, p, HUG_KNN_K);
+    for (let c = 0; c < cands.length; c++) {
+      const f = cands[c];
+      const nf = facetNormalAt(mesh, f);
+      if (nf[0] * a[0] + nf[1] * a[1] + nf[2] * a[2] <= SIDE_DOT_MIN) continue;
+      const q = projectOntoFacet(p, mesh, f);
+      const dx = q[0] - p[0];
+      const dy = q[1] - p[1];
+      const dz = q[2] - p[2];
+      const d = dx * dx + dy * dy + dz * dz;
+      if (d >= bestD) continue;
+      const len = Math.sqrt(d);
+      if ((dx * a[0] + dy * a[1] + dz * a[2]) / len < HUG_OUTWARD_MIN) continue;
+      bestD = d;
+      bestQ = q;
+    }
+    if (bestQ === null) {
+      // Deep point beyond K-nearest reach: march along the anchor normal,
+      // then radially outward from the centroid as a fallback.
+      bestQ = marchAlongNormal(p, a, mesh);
+      if (bestQ === null) bestQ = marchRadial(p, mesh);
+    }
+    // No wall in any direction: floating over a hole or opening — stay on
+    // the chord and let the curve bridge the void taut.
+    hugged[i] = bestQ !== null ? bestQ : p;
+  }
+
+  // 3. Resample to nSamples by arc length. Linear interpolation between
+  //    points <= 2.5 mm apart is accurate to well under 0.05 mm.
+  const resampled = resampleByArcLength(flattenPoints(hugged), nSamples);
+
+  // 4. Python-parity centred moving average (window shrinking at the ends),
+  //    run LAST exactly like the reference pipeline. No re-projection after
+  //    smoothing: the hug already put every point on the clicked wall, and
+  //    the window's chord sag is tiny (<= ~0.1 mm on cranial curvature —
+  //    the same order as the reference's own smoothing, which also runs
+  //    last). Re-projecting here would re-introduce facet-edge clamp jumps
+  //    (points averaged across a triangle boundary get clamped up to ~0.2 mm
+  //    sideways), which stretch the curve — measured +11% length on the
+  //    thin-shell regression test.
+  const smoothed = movingAverageFlat(resampled, smoothWindow);
+  const points = pointRows(smoothed);
+
+  const sMm = arclengthFlat(flattenPoints(points));
+  return {
+    points,
+    sMm,
+    lengthMm: sMm[nSamples - 1],
+  };
+}
+
+/** Centred moving average over flat [x,y,z,...]; window shrinks at the ends. */
+function movingAverageFlat(flat, window) {
+  const n = (flat.length / 3) | 0;
+  const half = (window / 2) | 0;
+  const out = new Float64Array(flat.length);
+  for (let i = 0; i < n; i++) {
+    let hh = half;
+    if (hh > i) hh = i;
+    if (hh > n - 1 - i) hh = n - 1 - i;
+    let sx = 0;
+    let sy = 0;
+    let sz = 0;
+    const count = 2 * hh + 1;
+    for (let j = i - hh; j <= i + hh; j++) {
+      sx += flat[j * 3];
+      sy += flat[j * 3 + 1];
+      sz += flat[j * 3 + 2];
+    }
+    out[i * 3] = sx / count;
+    out[i * 3 + 1] = sy / count;
+    out[i * 3 + 2] = sz / count;
+  }
+  return out;
+}
+
+/** Linear arc-length resample of a flat polyline to exactly n points. */
+function resampleByArcLength(flat, n) {
+  const m = (flat.length / 3) | 0;
+  const s = arclengthFlat(flat);
+  const total = s[m - 1];
+  const out = new Float64Array(n * 3);
+  if (total <= 1e-12) {
+    for (let i = 0; i < n; i++) {
+      out[i * 3] = flat[0];
+      out[i * 3 + 1] = flat[1];
+      out[i * 3 + 2] = flat[2];
+    }
+    return out;
+  }
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const target = (total * i) / (n - 1);
+    while (j < m - 2 && s[j + 1] < target) j++;
+    const segLen = s[j + 1] - s[j];
+    const t = segLen > 1e-12 ? (target - s[j]) / segLen : 0;
+    out[i * 3] = flat[j * 3] + (flat[j * 3 + 3] - flat[j * 3]) * t;
+    out[i * 3 + 1] = flat[j * 3 + 1] + (flat[j * 3 + 4] - flat[j * 3 + 1]) * t;
+    out[i * 3 + 2] = flat[j * 3 + 2] + (flat[j * 3 + 5] - flat[j * 3 + 2]) * t;
+  }
+  return out;
 }
 
 function dist3(a, b) {
