@@ -123,8 +123,8 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
     <header className="relative z-10 flex flex-wrap items-center gap-x-3 gap-y-2 bg-surface px-4 py-2 shadow-[0_1px_0_rgba(28,28,30,0.04),0_2px_10px_rgba(28,28,30,0.05)]">
       {/* Brand */}
       <div className="flex items-center gap-2.5 pr-1">
-        <div className="h-8 w-8 shrink-0 overflow-hidden rounded-[9px] shadow-sm">
-          <img src="/brand/brand-dark.jpg" alt="" className="h-full w-full object-cover" />
+        <div className="h-8 w-8 shrink-0 overflow-hidden rounded-[9px] bg-black shadow-sm">
+          <img src="/brand/brand-mark.svg" alt="" className="h-full w-full object-cover" />
         </div>
         <div className="leading-tight">
           <div className="text-[0.9rem] font-semibold tracking-tight text-ink">
