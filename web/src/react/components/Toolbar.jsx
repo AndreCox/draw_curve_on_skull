@@ -41,10 +41,10 @@ const MODES = [
   },
 ];
 
-/** Device status LED — echoes the indicator light on the surgical platform. */
+/** Device status dots — amber working / red destructive. The green idle LED was
+    removed on user request (glowing green circles read AI-generated). */
 const LED_STATE = {
   [Mode.IDLE]: {
-    dot: "bg-[#34c759] shadow-[0_0_6px_rgba(52,199,89,0.55)]",
     label: "Ready",
   },
   [Mode.DRAW]: {
@@ -68,10 +68,12 @@ function StatusLed({ mode }) {
       className="flex items-center gap-1.5 pr-1"
       title={`System status: ${s.label}`}
     >
-      <span
-        className={`h-[7px] w-[7px] rounded-full ${s.dot}`}
-        aria-hidden="true"
-      />
+      {s.dot && (
+        <span
+          className={`h-[7px] w-[7px] rounded-full ${s.dot}`}
+          aria-hidden="true"
+        />
+      )}
       <span className="text-[0.62rem] font-bold tracking-[0.13em] text-dim uppercase">
         {s.label}
       </span>
