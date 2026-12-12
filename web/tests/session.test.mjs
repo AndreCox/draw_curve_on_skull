@@ -207,3 +207,78 @@ test("live preview tracks draws; suppressed when curve visible or not drawing", 
   s.setMode(Mode.IDLE);
   assert.equal(s.preview, null); // preview only while drawing
 });
+
+test("redo re-adds an undone point at its index", () => {
+  const s = new CurveSession(planeMesh());
+  s.addPoint([0, 0, 0]);
+  s.addPoint([5, 0, 0]);
+  s.undo(); // removes point 2
+  assert.equal(s.points.length, 1);
+  assert.ok(s.canRedo());
+  assert.equal(s.redo(), true);
+  assert.deepEqual(s.points, [
+    [0, 0, 0],
+    [5, 0, 0],
+  ]);
+  assert.equal(s.canRedo(), false);
+});
+
+test("redo re-applies an undone move", () => {
+  const s = new CurveSession(planeMesh());
+  s.addPoint([0, 0, 0]);
+  s.movePoint(0, [7, 0, 0]);
+  s.undo();
+  assert.deepEqual(s.points[0], [0, 0, 0]);
+  s.redo();
+  assert.deepEqual(s.points[0], [7, 0, 0]);
+});
+
+test("redo re-deletes an undone delete", () => {
+  const s = new CurveSession(planeMesh());
+  s.addPoint([0, 0, 0]);
+  s.addPoint([5, 0, 0]);
+  s.deletePoint(0);
+  s.undo(); // point restored
+  assert.equal(s.points.length, 2);
+  s.redo();
+  assert.equal(s.points.length, 1);
+  assert.deepEqual(s.points[0], [5, 0, 0]);
+});
+
+test("redo re-clears an undone clear", () => {
+  const s = new CurveSession(planeMesh());
+  s.addPoint([0, 0, 0]);
+  s.addPoint([5, 0, 0]);
+  s.clearPoints();
+  s.undo();
+  assert.equal(s.points.length, 2);
+  s.redo();
+  assert.equal(s.points.length, 0);
+});
+
+test("a new edit invalidates the redo branch", () => {
+  const s = new CurveSession(planeMesh());
+  s.addPoint([0, 0, 0]);
+  s.addPoint([5, 0, 0]);
+  s.undo();
+  assert.ok(s.canRedo());
+  s.addPoint([9, 0, 0]); // diverges from the undone branch
+  assert.equal(s.canRedo(), false);
+  assert.equal(s.redo(), false);
+  assert.equal(s.message, "Nothing to redo.");
+});
+
+test("redo of a committed drag restores the moved position", () => {
+  const s = new CurveSession(planeMesh());
+  s.addPoint([0, 0, 0]);
+  s.addPoint([5, 0, 0]);
+  const depth = s.undoStack.length;
+  s.movePointLive(1, [5, 3, 0]);
+  s.commitDrag();
+  s.undo();
+  assert.deepEqual(s.points[1], [5, 0, 0]);
+  assert.equal(s.undoStack.length, depth);
+  s.redo();
+  assert.deepEqual(s.points[1], [5, 3, 0]);
+  assert.equal(s.undoStack.length, depth + 1); // redo re-pushed the move
+});

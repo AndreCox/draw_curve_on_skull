@@ -5,6 +5,7 @@ import {
   MoveIcon,
   TrashIcon,
   UndoIcon,
+  RedoIcon,
   ClearXIcon,
   CurveIcon,
   SaveIcon,
@@ -135,6 +136,14 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
           title="Undo (Z)"
         >
           <UndoIcon size={15} /> Undo
+        </button>
+        <button
+          className={GHOST}
+          disabled={!session.canRedo()}
+          onClick={() => session.redo()}
+          title="Redo (Ctrl+Shift+Z)"
+        >
+          <RedoIcon size={15} /> Redo
         </button>
         <button
           className={GHOST}

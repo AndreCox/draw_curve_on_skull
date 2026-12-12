@@ -33,6 +33,7 @@ export default function StatusBar({ mode, status }) {
           </span>
           modes
           <kbd className={KBD}>Z</kbd> undo
+          <kbd className={KBD}>Ctrl+⇧+Z</kbd> redo
           <kbd className={KBD}>Enter</kbd> curve
           <kbd className={KBD}>Ctrl+S</kbd> save
           <kbd className={KBD}>Esc</kbd> idle

@@ -34,6 +34,7 @@ export class CurveSession {
     this.fit = null; // { points, sMm, lengthMm } | null
     this.preview = null; // provisional fit while drawing (live preview tube)
     this.undoStack = [];
+    this.redoStack = [];
     this._drag = null; // in-flight drag-move: { index, old } | null
     this.message = null; // transient status text; UI consumes via takeMessage()
     this.version = 0; // bumped on every _emit (React useSyncExternalStore snapshot)
@@ -165,16 +166,60 @@ export class CurveSession {
       this._emit();
       return false;
     }
-    if (op.type === "add") this.points.splice(op.index, 1);
-    else if (op.type === "move") this.points[op.index] = op.old;
-    else if (op.type === "delete") this.points.splice(op.index, 0, op.point);
-    else if (op.type === "clear") this.points = op.points;
+    if (op.type === "add") {
+      const point = this.points.splice(op.index, 1)[0];
+      this.redoStack.push({ type: "add", index: op.index, point });
+    } else if (op.type === "move") {
+      const cur = this.points[op.index];
+      this.points[op.index] = op.old;
+      this.redoStack.push({ type: "move", index: op.index, old: op.old, new: cur });
+    } else if (op.type === "delete") {
+      this.points.splice(op.index, 0, op.point);
+      this.redoStack.push({ type: "delete", index: op.index, point: op.point });
+    } else if (op.type === "clear") {
+      this.points = op.points;
+      this.redoStack.push({ type: "clear", points: [] });
+    }
     this._afterEdit("Undone.");
+    return true;
+  }
+
+  /**
+   * Re-apply the most recently undone operation. Each redo re-pushes the
+   * inverse op onto the undo stack, so a redo can itself be undone.
+   */
+  redo() {
+    const op = this.redoStack.pop();
+    if (!op) {
+      this.message = "Nothing to redo.";
+      this._emit();
+      return false;
+    }
+    if (op.type === "add") {
+      this.points.splice(op.index, 0, op.point);
+      this.undoStack.push({ type: "add", index: op.index });
+    } else if (op.type === "move") {
+      const cur = this.points[op.index];
+      this.points[op.index] = op.new;
+      this.undoStack.push({ type: "move", index: op.index, old: cur });
+    } else if (op.type === "delete") {
+      this.points.splice(op.index, 1);
+      this.undoStack.push({ type: "delete", index: op.index, point: op.point });
+    } else if (op.type === "clear") {
+      const prev = this.points.map((p) => [...p]);
+      this.points = [];
+      this.undoStack.push({ type: "clear", points: prev });
+    }
+    this._afterEdit("Redone.");
     return true;
   }
 
   canUndo() {
     return this.undoStack.length > 0;
+  }
+
+  canRedo() {
+    return this.redoStack.length > 0;
   }
 
   // ---------- curve ----------
@@ -232,6 +277,7 @@ export class CurveSession {
 
   _pushUndo(op) {
     this.undoStack.push(op);
+    this.redoStack.length = 0; // a new edit invalidates the redo branch
   }
 
   _afterEdit(msg) {

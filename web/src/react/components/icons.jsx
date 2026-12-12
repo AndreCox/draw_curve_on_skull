@@ -54,6 +54,13 @@ export const UndoIcon = (p) => (
   </Icon>
 );
 
+export const RedoIcon = (p) => (
+  <Icon {...p}>
+    <path d="m15 14 5-5-5-5" />
+    <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+  </Icon>
+);
+
 export const ClearXIcon = (p) => (
   <Icon {...p}>
     <path d="M18 6 6 18" />
