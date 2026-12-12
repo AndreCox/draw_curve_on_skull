@@ -77,11 +77,17 @@ export default function App() {
         setSkullInfo(`${name} — ${nFacets.toLocaleString()} triangles`);
         setLoading(false);
         setStatus(
-          `Loaded ${name} (${nFacets.toLocaleString()} triangles). Press Draw to start.`
+          `Loaded ${name} (${nFacets.toLocaleString()} triangles). Press Draw to start.${
+            parsed.warning ? ` ${parsed.warning}` : ""
+          }`
         );
       } catch (err) {
-        setLoaderText(`Could not parse ${name}: ${err.message}`);
-        setStatus(`Could not parse ${name}: ${err.message}`);
+        // Always clear the overlay: a failed load must never leave the
+        // spinner stuck over the viewport (the previous skull, if any,
+        // stays loaded and usable).
+        setLoading(false);
+        setLoaderText("");
+        setStatus(`Could not load ${name}: ${err.message}`);
       }
     },
     [session]
@@ -100,9 +106,8 @@ export default function App() {
         await loadStlBuffer(buf, "skull.stl");
       } catch {
         if (!cancelled) {
-          setLoaderText(
-            "No default skull found at public/data/skull.stl — load an STL file to begin."
-          );
+          setLoading(false);
+          setLoaderText("");
           setStatus("No default skull found — use Load STL… to open a file.");
         }
       }
@@ -137,6 +142,16 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         save();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        session.redo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        session.redo();
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;

@@ -77,6 +77,20 @@ export default function Viewport({
         </div>
       )}
 
+      {/* Empty state: nothing loaded and nothing loading. */}
+      {!loading && !session.mesh && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 p-10 text-center">
+          <div className="text-sm font-semibold text-neutral-500">
+            No skull loaded
+          </div>
+          <div className="max-w-xs text-xs leading-relaxed text-neutral-400">
+            Drop an .stl file anywhere on this viewport, or use{" "}
+            <b className="font-semibold text-neutral-500">Load STL</b> in the
+            toolbar.
+          </div>
+        </div>
+      )}
+
       {dragOver && (
         <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-2xl border-[3px] border-dashed border-accent bg-accent/10 text-lg font-semibold text-accent backdrop-blur-[2px]">
           Drop an .stl file to load a skull
