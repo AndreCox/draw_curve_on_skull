@@ -41,6 +41,11 @@ export default function App() {
     if (!app) return;
     app.viewer.setPoints(session.points);
     app.viewer.setCurve(session.fit, session.curveVisible, session.mesh);
+    // Live preview tube while drawing (session.preview is draw-mode only).
+    app.viewer.setPreview(
+      session.curveVisible ? null : session.preview,
+      session.mesh
+    );
   }, [version, app, session]);
 
   const loadStlBuffer = useCallback(

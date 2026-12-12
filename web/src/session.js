@@ -32,6 +32,7 @@ export class CurveSession {
     this.mode = Mode.IDLE;
     this.curveVisible = false;
     this.fit = null; // { points, sMm, lengthMm } | null
+    this.preview = null; // provisional fit while drawing (live preview tube)
     this.undoStack = [];
     this.message = null; // transient status text; UI consumes via takeMessage()
     this.version = 0; // bumped on every _emit (React useSyncExternalStore snapshot)
@@ -48,6 +49,7 @@ export class CurveSession {
 
   _emit() {
     this.version++;
+    this._updatePreview();
     for (const fn of [...this._listeners]) fn(this);
   }
 
@@ -206,6 +208,23 @@ export class CurveSession {
       this.curveVisible = false;
       const warn = "Curve hidden — need at least 2 distinct points.";
       this.message = this.message ? `${this.message} ${warn}` : warn;
+    }
+  }
+
+  /**
+   * Live preview: while drawing (and while the finished curve is hidden),
+   * keep a provisional fit of the current points so the viewer can draw a
+   * thin preview tube that follows every click. Null when not drawable.
+   */
+  _updatePreview() {
+    if (this.mode !== Mode.DRAW || this.curveVisible || !this.mesh) {
+      this.preview = null;
+      return;
+    }
+    try {
+      this.preview = fitCurve(this.points, this.mesh);
+    } catch {
+      this.preview = null;
     }
   }
 

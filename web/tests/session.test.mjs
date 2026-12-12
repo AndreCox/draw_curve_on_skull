@@ -147,3 +147,21 @@ test("onChange listeners fire on edits", () => {
   s.undo();
   assert.ok(n >= 2);
 });
+
+test("live preview tracks draws; suppressed when curve visible or not drawing", () => {
+  const s = new CurveSession(planeMesh());
+  s.setMode(Mode.DRAW);
+  s.addPoint([0, 0, 0]);
+  assert.equal(s.preview, null); // < 2 distinct points → no preview
+  s.addPoint([5, 0, 0]);
+  assert.ok(
+    s.preview && s.preview.lengthMm > 4,
+    `preview L=${s.preview && s.preview.lengthMm}`
+  );
+  s.showCurve();
+  assert.equal(s.preview, null); // finished curve replaces the preview
+  s.hideCurve();
+  assert.ok(s.preview, "preview returns when the curve is hidden");
+  s.setMode(Mode.IDLE);
+  assert.equal(s.preview, null); // preview only while drawing
+});

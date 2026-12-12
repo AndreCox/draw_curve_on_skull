@@ -58,6 +58,7 @@ export class Viewer {
     this.skullGroup = new THREE.Group();
     this.pointsGroup = new THREE.Group();
     this.curveGroup = new THREE.Group();
+    this.previewGroup = new THREE.Group();
     this.labelGroup = new THREE.Group();
     this.hoverGroup = new THREE.Group();
     this.gridGroup = new THREE.Group();
@@ -66,6 +67,7 @@ export class Viewer {
       this.skullGroup,
       this.pointsGroup,
       this.curveGroup,
+      this.previewGroup,
       this.labelGroup,
       this.hoverGroup
     );
@@ -228,6 +230,38 @@ export class Viewer {
     }
   }
 
+  /**
+   * Build a surface-lifted tube mesh along the fit points. Shared by the
+   * finished curve and the live preview. Returns { mesh, vecs }.
+   */
+  _buildTubeMesh(fit, mesh, radius, material) {
+    // Lift the tube slightly off the surface along the local normal so it
+    // does not dash/z-fight into the mesh (display only — the exported
+    // curve data stays exactly on the surface). STL winding order is not
+    // guaranteed to face outward, so flip any normal pointing away from
+    // the camera: the display tube must sit on the visible side.
+    const LIFT = radius * 0.9;
+    const cam = this.camera.position;
+    const vecs = fit.points.map((p) => {
+      const v = new THREE.Vector3(p[0], p[1], p[2]);
+      if (mesh) {
+        const n = surfaceNormalAt([p[0], p[1], p[2]], mesh);
+        const toCam =
+          n[0] * (cam.x - p[0]) +
+          n[1] * (cam.y - p[1]) +
+          n[2] * (cam.z - p[2]);
+        const s = toCam < 0 ? -1 : 1;
+        v.x += n[0] * s * LIFT;
+        v.y += n[1] * s * LIFT;
+        v.z += n[2] * s * LIFT;
+      }
+      return v;
+    });
+    const curve = new THREE.CatmullRomCurve3(vecs, false, "catmullrom", 0.5);
+    const tube = new THREE.TubeGeometry(curve, Math.min(vecs.length, 600), radius, 8, false);
+    return { mesh: new THREE.Mesh(tube, material), vecs };
+  }
+
   /** Show/hide the fitted curve tube + end markers. fit: { points }. */
   setCurve(fit, visible, mesh) {
     for (const child of [...this.curveGroup.children]) {
@@ -238,28 +272,23 @@ export class Viewer {
     this.curveGroup.visible = !!visible && !!fit;
     if (!fit || !fit.points || fit.points.length < 2) return;
 
-    // Lift the tube slightly off the surface along the local outward normal
-    // so it does not dash/z-fight into the mesh (display only — the
-    // exported curve data stays exactly on the surface).
-    const LIFT = CURVE_RADIUS_MM * 0.9;
-    const vecs = fit.points.map((p) => {
-      const v = new THREE.Vector3(p[0], p[1], p[2]);
-      if (mesh) {
-        const n = surfaceNormalAt([p[0], p[1], p[2]], mesh);
-        v.x += n[0] * LIFT;
-        v.y += n[1] * LIFT;
-        v.z += n[2] * LIFT;
-      }
-      return v;
-    });
-    const curve = new THREE.CatmullRomCurve3(vecs, false, "catmullrom", 0.5);
-    const tube = new THREE.TubeGeometry(curve, Math.min(vecs.length, 600), CURVE_RADIUS_MM, 8, false);
     const tubeMat = new THREE.MeshStandardMaterial({
       color: CURVE_COLOR,
       roughness: 0.35,
       metalness: 0.0,
+      // Win the depth test against the noisy scanned shell instead of
+      // z-fighting into dashes (display only — exported data untouched).
+      polygonOffset: true,
+      polygonOffsetFactor: -20,
+      polygonOffsetUnits: -20,
     });
-    this.curveGroup.add(new THREE.Mesh(tube, tubeMat));
+    const { mesh: tube, vecs } = this._buildTubeMesh(
+      fit,
+      mesh,
+      CURVE_RADIUS_MM,
+      tubeMat
+    );
+    this.curveGroup.add(tube);
 
     // End marker + "End" label at the last sample.
     const last = vecs[vecs.length - 1];
@@ -271,6 +300,33 @@ export class Viewer {
     const endLabel = labelSprite("End", "#b71c1c", 8);
     endLabel.position.set(last.x, last.y, last.z + 6);
     this.curveGroup.add(endLabel);
+  }
+
+  /** Live preview tube while drawing: thin, translucent, no end markers. */
+  setPreview(fit, mesh) {
+    for (const child of [...this.previewGroup.children]) {
+      this.previewGroup.remove(child);
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    }
+    if (!fit || !fit.points || fit.points.length < 2) return;
+    const mat = new THREE.MeshStandardMaterial({
+      color: CURVE_COLOR,
+      roughness: 0.35,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.55,
+      polygonOffset: true,
+      polygonOffsetFactor: -20,
+      polygonOffsetUnits: -20,
+    });
+    const { mesh: tube } = this._buildTubeMesh(
+      fit,
+      mesh,
+      CURVE_RADIUS_MM * 0.55,
+      mat
+    );
+    this.previewGroup.add(tube);
   }
 
   /** Hover ghost at surface point [x,y,z]; tint by snap reason: null white, "hole" amber, "near" cyan. */
