@@ -79,7 +79,7 @@ export default function Viewport({
     >
       <div
         ref={containerRef}
-        className={`absolute inset-0 ${CURSORS[session.mode] || ""}`}
+        className={`absolute inset-0 overflow-hidden ${CURSORS[session.mode] || ""}`}
       />
 
       {/* Subtle vignette seating the bright 3D scene in the dark chrome. */}

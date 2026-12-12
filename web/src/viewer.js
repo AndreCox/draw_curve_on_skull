@@ -136,7 +136,14 @@ export class Viewer {
   _resize() {
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
-    this.renderer.setSize(w, h, false);
+    // Re-read the pixel ratio every resize: browser zoom or dragging the
+    // window between displays with different scaling changes it live.
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // updateStyle MUST stay on (default): setSize(w, h, false) leaves the
+    // canvas layout size equal to its buffer size (w×dpr CSS px), which
+    // overflows the container and paints over the sidebar/status bar on
+    // any display with scaling > 100%.
+    this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
