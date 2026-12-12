@@ -11,19 +11,26 @@
  *  - camera.updateMatrixWorld() runs before every pick: the render loop is
  *    rAF-driven and can be throttled (background tab, headless browser),
  *    and a stale camera matrix would send rays in the wrong direction.
- *  - The skull STL is a thin shell with small holes. chooseSurfaceHit()
- *    classifies the first hit, and hole entries are shrink-wrapped back
- *    onto the nearest mesh surface (centroid kd-tree projection), so the
- *    pen never clips through to the inner or far wall. Rays that miss
- *    entirely fall back to nearestSurfaceOnRay(): a near-miss within
- *    NEAR_MISS_SNAP_MM snaps to the closest surface point.
+ *  - The skull STL is a thin shell with holes and openings. A first hit is
+ *    accepted verbatim only when it is front-facing AND on the camera-facing
+ *    hemisphere (_isNearSide): through an opening, the far wall's inner
+ *    surface is front-facing from the cavity side and would otherwise be
+ *    accepted — that was the click-through bug. Backwards (hole) entries
+ *    and far-side verbatim hits both snap to the nearest camera-facing
+ *    near-side surface point along the ray (nearestNearSideOnRay), or the
+ *    click is rejected when no bone is under the ray — the pen never clips
+ *    through. Rays that miss entirely still fall back to
+ *    nearestSurfaceOnRay() (NEAR_MISS_SNAP_MM).
  */
 
 import * as THREE from "three";
 import { Mode } from "./session.js";
-import { projectPointToMesh } from "./geometry.js";
 import { chooseSurfaceHit } from "./pickfilter.js";
-import { nearestSurfaceOnRay } from "./nearmiss.js";
+import {
+  nearestSurfaceOnRay,
+  nearestNearSideOnRay,
+  NEAR_SIDE_SNAP_MM,
+} from "./nearmiss.js";
 
 export const CLICK_TOLERANCE_LOGICAL_PX = 4.0;
 /** Max distance (mm, world) from a click to a point for MOVE/DELETE. */
@@ -64,7 +71,13 @@ export class Interactor {
     const geo = this.viewer.skullMesh && this.viewer.skullMesh.geometry;
     const normalAttr = geo && geo.attributes && geo.attributes.normal;
     if (normalAttr && hit.faceIndex != null) {
-      const o = hit.faceIndex * 9; // non-indexed: 3 verts × 3 components
+      // three-mesh-bvh (setIndex defaults to true) attaches a permutation index to the
+      // geometry, so faceIndex is an INDEX-BUFFER position, not a facet number: the hit
+      // triangle's first vertex is index.getX(faceIndex * 3). Without the BVH the geometry
+      // is non-indexed and facet f simply owns vertices 3f..3f+2.
+      const idx = geo.index;
+      const v0 = idx ? idx.getX(hit.faceIndex * 3) : hit.faceIndex * 3;
+      const o = v0 * 3;
       const a = normalAttr.array;
       if (a[o] !== 0 || a[o + 1] !== 0 || a[o + 2] !== 0) {
         return { x: a[o], y: a[o + 1], z: a[o + 2] };
@@ -77,8 +90,9 @@ export class Interactor {
 
   /**
    * Shrink-wrapped surface point under the pointer.
-   * Returns { point: [x,y,z], snap: null | "hole" | "near" } | null when
-   * even the near-miss fallback finds nothing close to the skull.
+   * Returns { point: [x,y,z], snap: null | "hole" | "far" | "near" } |
+   * null when nothing on the NEAR side lies under the ray (the click is
+   * rejected rather than landing on the inner/far wall).
    */
   _pickSurface(event) {
     const mesh = this.viewer.skullMesh;
@@ -97,28 +111,10 @@ export class Interactor {
       // the silhouette, or through a hole too small to hit) — snap to the
       // nearest surface point within NEAR_MISS_SNAP_MM so the pen stays
       // on the skull. The hover ghost shows the snap before the click.
-      const b = this.viewer.bounds;
+      const frame = this._rayFrame();
       const near =
-        b && this.session.mesh
-          ? nearestSurfaceOnRay(
-              {
-                origin: [
-                  this._raycaster.ray.origin.x,
-                  this._raycaster.ray.origin.y,
-                  this._raycaster.ray.origin.z,
-                ],
-                direction: [
-                  this._raycaster.ray.direction.x,
-                  this._raycaster.ray.direction.y,
-                  this._raycaster.ray.direction.z,
-                ],
-              },
-              this.session.mesh,
-              {
-                min: [b.min.x, b.min.y, b.min.z],
-                max: [b.max.x, b.max.y, b.max.z],
-              }
-            )
+        frame && this.session.mesh
+          ? nearestSurfaceOnRay(frame.ray, this.session.mesh, frame.bounds)
           : null;
       return near ? { point: near.point, snap: "near" } : null;
     }
@@ -126,12 +122,89 @@ export class Interactor {
     const chosen = chooseSurfaceHit(mapped, this._raycaster.ray.direction);
     if (!chosen) return null;
     const entry = [chosen.point.x, chosen.point.y, chosen.point.z];
-    if (chosen.frontFace) return { point: entry, snap: null };
-    // Ray entered through a hole: snap the entry point onto the nearest
-    // mesh surface (centroid kd-tree + edge clamp) so the pen stays on the
-    // near side instead of landing on the inner/far wall.
+    // Clip-through guard. A front-facing first hit can STILL be the far
+    // wall's inner surface when the ray slipped through an opening (the
+    // inner wall faces the cavity, i.e. toward the ray), and a backwards
+    // entry (hole rim / inner wall) projects to the nearest centroid —
+    // which can be the far wall. Accept verbatim only near-side hits;
+    // everything else snaps to the closest camera-facing near-side point
+    // along the ray, or the click is rejected when no bone is under it.
+    if (chosen.frontFace && this._isNearSide(entry))
+      return { point: entry, snap: null };
     if (!this.session.mesh) return { point: entry, snap: null };
-    return { point: projectPointToMesh(entry, this.session.mesh), snap: "hole" };
+    const frame = this._rayFrame();
+    const snapped =
+      frame && frame.center
+        ? nearestNearSideOnRay(
+            frame.ray,
+            this.session.mesh,
+            frame.bounds,
+            frame.camPos,
+            frame.center,
+            NEAR_SIDE_SNAP_MM
+          )
+        : null;
+    if (!snapped) return null; // no near-side bone under the ray — reject
+    return { point: snapped.point, snap: chosen.frontFace ? "far" : "hole" };
+  }
+
+  /**
+   * Skull centre (mean vertex position), cached per mesh — the reference
+   * point for the near-side hemisphere test. The skull mesh carries an
+   * identity transform, so world space == mesh space.
+   */
+  get _skullCenter() {
+    const m = this.session.mesh;
+    if (!m) return null;
+    if (this._centerMesh !== m) {
+      const pos = m.positions;
+      let cx = 0,
+        cy = 0,
+        cz = 0;
+      for (let i = 0; i < pos.length; i += 3) {
+        cx += pos[i];
+        cy += pos[i + 1];
+        cz += pos[i + 2];
+      }
+      const n = pos.length / 3;
+      this._centerCache = n ? [cx / n, cy / n, cz / n] : [0, 0, 0];
+      this._centerMesh = m;
+    }
+    return this._centerCache;
+  }
+
+  /** True when p lies in the camera-facing hemisphere of the skull centre. */
+  _isNearSide(p) {
+    const c = this._skullCenter;
+    if (!c) return true; // no working mesh yet — nothing to test against
+    const cam = this.viewer.camera.position;
+    const cx = c[0], cy = c[1], cz = c[2];
+    return (
+      (p[0] - cx) * (cam.x - cx) +
+        (p[1] - cy) * (cam.y - cy) +
+        (p[2] - cz) * (cam.z - cz) >
+      0
+    );
+  }
+
+  /** Ray, AABB bounds and camera position as plain arrays for the snaps. */
+  _rayFrame() {
+    const b = this.viewer.bounds;
+    if (!b) return null;
+    const r = this._raycaster.ray;
+    const cam = this.viewer.camera.position;
+    return {
+      ray: {
+        origin: [r.origin.x, r.origin.y, r.origin.z],
+        direction: [r.direction.x, r.direction.y, r.direction.z],
+      },
+      bounds: {
+        min: [b.min.x, b.min.y, b.min.z],
+        max: [b.max.x, b.max.y, b.max.z],
+      },
+      camPos: [cam.x, cam.y, cam.z],
+      center: this._skullCenter,
+    };
   }
 
   // ---------- pointer events ----------
@@ -206,9 +279,11 @@ export class Interactor {
       const note =
         surf.snap === "hole"
           ? "Snapped to the near surface (ray passed through a hole)."
-          : surf.snap === "near"
-            ? "Snapped to the nearest surface (click was just off the skull)."
-            : "";
+          : surf.snap === "far"
+            ? "Snapped to the near surface (ray slipped through an opening)."
+            : surf.snap === "near"
+              ? "Snapped to the nearest surface (click was just off the skull)."
+              : "";
       this.session.addPoint(p, note);
     } else if (mode === Mode.MOVE) {
       const i = this.session.nearestPointIndex(p, PICK_RADIUS_MM);

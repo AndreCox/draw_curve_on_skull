@@ -361,12 +361,16 @@ export class Viewer {
     this.previewGroup.add(tube);
   }
 
-  /** Hover ghost at surface point [x,y,z]; tint by snap reason: null white, "hole" amber, "near" cyan. */
+  /** Hover ghost at surface point [x,y,z]; tint by snap reason: null white, "hole"/"far" amber, "near" cyan. */
   setHover(point, snap) {
     if (point) {
       this._ghost.position.set(point[0], point[1], point[2]);
       this._ghost.material.color.setHex(
-        snap === "hole" ? 0xffb300 : snap === "near" ? 0x33ccff : 0xffffff
+        snap === "hole" || snap === "far"
+          ? 0xffb300
+          : snap === "near"
+            ? 0x33ccff
+            : 0xffffff
       );
       this._ghost.visible = true;
     } else {
