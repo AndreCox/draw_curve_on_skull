@@ -64,8 +64,7 @@ export default function Sidebar({ session, app, skullInfo }) {
         num="02"
         right={
           live ? (
-            <span className="flex items-center gap-1.5 rounded-full bg-surface2 px-2 py-px text-[0.6rem] font-bold tracking-wider text-dim ring-1 ring-line">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-mag" />
+            <span className="rounded-full bg-surface2 px-2 py-px text-[0.6rem] font-bold tracking-wider text-dim ring-1 ring-line">
               LIVE
             </span>
           ) : null

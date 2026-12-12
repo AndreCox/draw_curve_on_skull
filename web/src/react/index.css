@@ -2,7 +2,7 @@
 
 /* 004 "Surgical Suite" palette — clinical white/charcoal monochrome with one
    signal color (magenta, reserved for the burr hole). Inspired by the
-   da Vinci surgical platform: molded surfaces, quiet ordinals, LED status. */
+   da Vinci surgical platform: molded surfaces, quiet ordinals. */
 @theme {
   --color-canvas: #eceef0;
   --color-surface: #fafafa;

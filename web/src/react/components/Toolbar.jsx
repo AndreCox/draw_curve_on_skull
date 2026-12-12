@@ -41,46 +41,6 @@ const MODES = [
   },
 ];
 
-/** Device status dots — amber working / red destructive. The green idle LED was
-    removed on user request (glowing green circles read AI-generated). */
-const LED_STATE = {
-  [Mode.IDLE]: {
-    label: "Ready",
-  },
-  [Mode.DRAW]: {
-    dot: "bg-[#ff9f0a] shadow-[0_0_6px_rgba(255,159,10,0.5)]",
-    label: "Drawing",
-  },
-  [Mode.MOVE]: {
-    dot: "bg-[#ff9f0a] shadow-[0_0_6px_rgba(255,159,10,0.5)]",
-    label: "Moving",
-  },
-  [Mode.DELETE]: {
-    dot: "bg-[#d32f2f] shadow-[0_0_6px_rgba(211,47,47,0.5)]",
-    label: "Deleting",
-  },
-};
-
-function StatusLed({ mode }) {
-  const s = LED_STATE[mode] || LED_STATE[Mode.IDLE];
-  return (
-    <span
-      className="flex items-center gap-1.5 pr-1"
-      title={`System status: ${s.label}`}
-    >
-      {s.dot && (
-        <span
-          className={`h-[7px] w-[7px] rounded-full ${s.dot}`}
-          aria-hidden="true"
-        />
-      )}
-      <span className="text-[0.62rem] font-bold tracking-[0.13em] text-dim uppercase">
-        {s.label}
-      </span>
-    </span>
-  );
-}
-
 const Divider = () => <div className="h-6 w-px shrink-0 bg-line" aria-hidden="true" />;
 
 function GridToggle({ checked, onChange }) {
@@ -239,9 +199,8 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
         </button>
       </nav>
 
-      {/* Status + view / file cluster */}
+      {/* View / file cluster */}
       <div className="ml-auto flex items-center gap-1.5">
-        <StatusLed mode={mode} />
         <Divider />
         <button
           className={GHOST}
