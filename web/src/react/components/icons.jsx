@@ -130,6 +130,8 @@ export const InfoIcon = (p) => (
 );
 
 /**
- * Brand mark: the user's logo image (web/public/brand/brand-{dark,light}.jpg),
- * used directly by Toolbar (dark tile) and Sidebar (light chip) — no SVG twin.
+ * Brand mark: the user's logo (web/public/brand/skull_logo.svg). At the
+ * toolbar/chip/favicon sizes we use skull_logo_micro{,_dark}.svg — the same
+ * artwork with the nasal subpath removed, which otherwise turns to noise
+ * below ~40px. Used directly by Toolbar and Sidebar — no SVG twin.
  */

@@ -28,7 +28,7 @@ loaded at runtime with **Load STL…** or by dragging it onto the viewport.
 ## Usage
 
 - **Draw** — click the skull to add points (first point = burr hole,
-  magenta). Right-click finishes; the curve is fitted immediately.
+  medical blue). Right-click finishes; the curve is fitted immediately.
 - **Move / Delete** — click near a point to reposition or remove it.
 - Shortcuts: **Z** undo · **Enter** show/hide curve · **Delete** remove
   nearest point · **Esc** back to idle · **Ctrl/Cmd+S** save.

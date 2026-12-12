@@ -4,7 +4,7 @@
  * on-demand PNG captures. Z-up like the Python tool (camera.up = +Z).
  *
  * Colours mirror curve_on_skull/view.py:
- *   skull #EBD9BF · points yellow · burr hole magenta (label #990099)
+ *   skull #EBD9BF · points yellow · burr hole medical blue (label #004A91)
  *   curve blue · endpoints red · grid #d0d0d0
  */
 
@@ -16,8 +16,8 @@ import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 
 const SKULL_COLOR = 0xebd9bf;
 const POINT_COLOR = 0xffff00;
-const BURR_COLOR = 0xff00ff;
-const BURR_LABEL_COLOR = "#990099";
+const BURR_COLOR = 0x005eb8;
+const BURR_LABEL_COLOR = "#004a91";
 const CURVE_COLOR = 0x2b6cff;
 const END_COLOR = 0xe53935;
 const GRID_COLOR = 0xd0d0d0;

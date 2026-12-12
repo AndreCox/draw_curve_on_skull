@@ -166,7 +166,7 @@ class MainWindow(QMainWindow):
 
         burr_hole = QLabel("First point = burr hole")
         burr_hole.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        burr_hole.setStyleSheet("color: #990099; font-weight: bold;")
+        burr_hole.setStyleSheet("color: #004A91; font-weight: bold;")
         layout.addWidget(burr_hole)
 
         self.start_button = QPushButton("Start Drawing")

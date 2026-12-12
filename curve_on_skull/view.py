@@ -14,8 +14,8 @@ from .geometry import CurveFit, SkullMesh
 
 _SKULL_COLOR = "#EBD9BF"
 _POINT_COLOR = "yellow"
-_BURR_HOLE_COLOR = "magenta"
-_BURR_LABEL_COLOR = "#990099"
+_BURR_HOLE_COLOR = "#005EB8"
+_BURR_LABEL_COLOR = "#004A91"
 _CURVE_COLOR = "blue"
 _END_COLOR = "red"
 
@@ -97,7 +97,7 @@ class SkullView(QWidget):
         self.plotter.reset_camera()
 
     def set_points(self, points: Sequence[np.ndarray]) -> None:
-        """Draw clicked points; the first one is the magenta burr hole."""
+        """Draw clicked points; the first one is the medical-blue burr hole."""
         values = self._as_points(points)
         self._remove_actor(
             "clicked_points", "burr_hole", "burr_label", render=False

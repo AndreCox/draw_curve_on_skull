@@ -8,7 +8,7 @@ function Card({ icon, title, right, num, children, className = "", bodyClassName
       className={`flex flex-col overflow-hidden rounded-[18px] bg-surface shadow-[0_1px_2px_rgba(28,28,30,0.05),0_4px_16px_rgba(28,28,30,0.07)] ${className}`}
     >
       <header className="flex shrink-0 items-center gap-2 px-4 pt-3.5 pb-1">
-        <span className="text-faint">{icon}</span>
+        {icon != null && <span className="text-faint">{icon}</span>}
         <h2 className="text-[0.66rem] font-bold tracking-[0.12em] text-dim uppercase">
           {title}
         </h2>
@@ -47,7 +47,7 @@ export default function Sidebar({ session, app, skullInfo }) {
 
   return (
     <aside className="flex w-[320px] max-w-[45vw] shrink-0 flex-col gap-3.5 overflow-hidden bg-canvas p-3.5">
-      <Card icon={<span className="grid h-[18px] w-[18px] place-items-center overflow-hidden rounded-[4px] bg-black"><img src="/brand/brand-mark-chip-dark.svg" alt="" className="h-full w-full" /></span>} title="Specimen" num="01">
+      <Card title="Specimen" num="01">
         <div className="truncate text-[0.85rem] font-semibold tracking-tight text-ink" title={skullName}>
           {skullName || skullInfo}
         </div>
@@ -116,7 +116,7 @@ export default function Sidebar({ session, app, skullInfo }) {
                 <span
                   className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[0.64rem] font-semibold tabular-nums ${
                     i === 0
-                      ? "bg-mag/10 text-mag ring-1 ring-mag/30"
+                      ? "bg-signal/10 text-signal ring-1 ring-signal/30"
                       : "bg-surface2 text-dim ring-1 ring-line"
                   }`}
                 >
@@ -127,7 +127,7 @@ export default function Sidebar({ session, app, skullInfo }) {
                     {p.map((v) => v.toFixed(2)).join(", ")}
                   </span>
                   {i === 0 && (
-                    <span className="mt-0.5 inline-block rounded-full border border-mag/30 bg-mag/10 px-1.5 py-px text-[0.6rem] font-semibold tracking-wide text-mag">
+                    <span className="mt-0.5 inline-block rounded-full border border-signal/30 bg-signal/10 px-1.5 py-px text-[0.6rem] font-semibold tracking-wide text-signal">
                       burr hole
                     </span>
                   )}
@@ -139,8 +139,8 @@ export default function Sidebar({ session, app, skullInfo }) {
         <div className="mt-2 flex shrink-0 items-start gap-1.5 border-t border-line pt-2 text-[0.68rem] leading-snug text-dim">
           <InfoIcon size={13} className="mt-px shrink-0" />
           <span>
-            First point = burr hole (magenta). Click a row to highlight it in the
-            viewport.
+            First point = burr hole (medical blue). Click a row to highlight it
+            in the viewport.
           </span>
         </div>
       </Card>

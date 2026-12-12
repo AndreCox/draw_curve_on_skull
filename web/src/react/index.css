@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 /* 004 "Surgical Suite" palette — clinical white/charcoal monochrome with one
-   signal color (magenta, reserved for the burr hole). Inspired by the
-   da Vinci surgical platform: molded surfaces, quiet ordinals. */
+   signal color (medical blue, reserved for the burr hole and active toggles).
+   Inspired by the da Vinci surgical platform: molded surfaces, quiet ordinals. */
 @theme {
   --color-canvas: #eceef0;
   --color-surface: #fafafa;
@@ -17,7 +17,7 @@
   --color-faint: #b3b6bb;
   --color-fog: #9ba0a8; /* text on charcoal */
   --color-accent: #1c1c1e; /* monochrome: accent = charcoal */
-  --color-mag: #c026d3; /* burr hole only */
+  --color-signal: #005eb8; /* burr hole + active toggles */
   --color-viewport: #f6f6f4;
 }
 

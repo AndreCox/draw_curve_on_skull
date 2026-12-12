@@ -85,9 +85,11 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
     <header className="relative z-10 flex flex-wrap items-center gap-x-3 gap-y-2 bg-surface px-4 py-2 shadow-[0_1px_0_rgba(28,28,30,0.04),0_2px_10px_rgba(28,28,30,0.05)]">
       {/* Brand */}
       <div className="flex items-center gap-2.5 pr-1">
-        <div className="h-8 w-8 shrink-0 overflow-hidden rounded-[9px] bg-black shadow-sm">
-          <img src="/brand/brand-mark-dark.svg" alt="" className="h-full w-full object-cover" />
-        </div>
+        <img
+          src="/brand/skull_logo_micro.svg"
+          alt=""
+          className="h-10 w-10 shrink-0 object-contain"
+        />
         <div className="leading-tight">
           <div className="text-[0.9rem] font-semibold tracking-tight text-ink">
             Draw Curve on Skull
@@ -174,7 +176,7 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
           aria-pressed={session.curveVisible}
           className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.8rem] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none ${
             session.curveVisible
-              ? "bg-mag/10 text-mag ring-1 ring-mag/30"
+              ? "bg-signal/10 text-signal ring-1 ring-signal/30"
               : "text-dim hover:bg-surface2 hover:text-ink"
           }`}
         >
