@@ -130,20 +130,27 @@ export const InfoIcon = (p) => (
 );
 
 /**
- * Anatomical cranium — brand mark. Front view with tilted orbital rims
- * (circles read as cartoon), a pear-shaped nasal aperture and a teeth
- * line; stroke language matches the rest of the icon set.
+ * Anatomical cranium — brand mark, distilled from a Yale medical
+ * illustration (anterior view). Silhouette: near-circular vault (43% of
+ * height) → temple pinch → zygomatic flare → converging maxilla →
+ * rounded chin, width:height ≈ 0.87. Orbits are near-square rounded
+ * rects tilted outward-down with a ~one-orbit-wide nasal gap; pear
+ * nasal aperture; curved dental-arch band; all cavities are evenodd
+ * cutouts so the tile reads through as dark sockets (the reference's
+ * light-bone / dark-cavity value structure).
  */
 export const SkullMark = (p) => (
   <Icon {...p}>
-    {/* Cranium + jaw outline: wide dome tapering to the maxilla */}
-    <path d="M12 2.9C7.1 2.9 3.3 6.5 3.3 11c0 2.6 1 4.6 2.7 5.9v1.7c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2v-1.7c1.7-1.3 2.7-3.3 2.7-5.9 0-4.5-3.8-8.1-8.7-8.1Z" />
-    {/* Orbits — tilted ellipses, not circles */}
-    <ellipse cx="8.9" cy="10.6" rx="2" ry="1.55" transform="rotate(-14 8.9 10.6)" fill="currentColor" stroke="none" />
-    <ellipse cx="15.1" cy="10.6" rx="2" ry="1.55" transform="rotate(14 15.1 10.6)" fill="currentColor" stroke="none" />
-    {/* Nasal aperture */}
-    <path d="M12 13.2 13.2 16.2c-.7.45-1.7.45-2.4 0Z" fill="currentColor" stroke="none" />
-    {/* Teeth line */}
-    <path d="M9.4 18.4h5.2M11 18.4v1.7M13 18.4v1.7" strokeWidth="1.4" />
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      fill="currentColor"
+      stroke="none"
+      d="M12 2.6 C7.6 2.6 4 6.2 4 10.2 C4 11.6 4.8 12.4 5.6 12.9 C4.6 13.3 4.3 14.0 4.5 14.9 C5.3 15.6 6.3 16.2 6.7 17.0 L6.7 18.9 C6.7 20.1 7.6 21 8.8 21 L15.2 21 C16.4 21 17.3 20.1 17.3 18.9 L17.3 17.0 C17.7 16.2 18.7 15.6 19.5 14.9 C19.7 14.0 19.4 13.3 18.4 12.9 C19.2 12.4 20 11.6 20 10.2 C20 6.2 16.4 2.6 12 2.6 Z
+         M7.8 10.85 L9.0 10.65 Q10.5 10.45 10.5 11.95 L10.5 12.55 Q10.5 14.05 9.0 13.85 L7.8 14.05 Q6.3 14.25 6.3 12.75 L6.3 12.15 Q6.3 10.65 7.8 10.85 Z
+         M16.2 10.85 L15.0 10.65 Q13.5 10.45 13.5 11.95 L13.5 12.55 Q13.5 14.05 15.0 13.85 L16.2 14.05 Q17.7 14.25 17.7 12.75 L17.7 12.15 Q17.7 10.65 16.2 10.85 Z
+         M12 12.45 C12.8 13.45 13.4 14.45 13.4 15.6 C13.4 16.5 12.75 16.95 12 16.95 C11.25 16.95 10.6 16.5 10.6 15.6 C10.6 14.45 11.2 13.45 12 12.45 Z
+         M7.4 17.95 Q12 18.85 16.6 17.95 L16.6 18.8 Q12 19.7 7.4 18.8 Z"
+    />
   </Icon>
 );
