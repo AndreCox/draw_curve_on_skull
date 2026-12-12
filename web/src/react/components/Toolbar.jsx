@@ -22,19 +22,19 @@ const MODES = [
     m: Mode.DRAW,
     label: "Draw",
     Icon: PencilIcon,
-    hint: "Draw mode — click the skull to add points",
+    hint: "Draw mode — click the skull to add points (D)",
   },
   {
     m: Mode.MOVE,
     label: "Move",
     Icon: MoveIcon,
-    hint: "Move mode — drag points along the skull to reposition them",
+    hint: "Move mode — drag points along the skull to reposition them (M)",
   },
   {
     m: Mode.DELETE,
     label: "Delete",
     Icon: TrashIcon,
-    hint: "Delete mode — click near a point to remove it",
+    hint: "Delete mode — click near a point to remove it (X)",
   },
 ];
 

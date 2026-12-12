@@ -105,11 +105,11 @@ export class Viewer {
       new THREE.MeshBasicMaterial({
         color: 0x2b6cff,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.6,
         depthTest: false,
       })
     );
-    this._halo.scale.setScalar(3.2);
+    this._halo.scale.setScalar(4.2);
     this._halo.visible = false;
     this._halo.renderOrder = 997;
     this.hoverGroup.add(this._halo);

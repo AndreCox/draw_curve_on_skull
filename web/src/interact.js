@@ -28,6 +28,8 @@ import { nearestSurfaceOnRay } from "./nearmiss.js";
 export const CLICK_TOLERANCE_LOGICAL_PX = 4.0;
 /** Max distance (mm, world) from a click to a point for MOVE/DELETE. */
 export const PICK_RADIUS_MM = 8.0;
+/** Min ms between drag-move surface picks (high-Hz mice throttle). */
+export const DRAG_THROTTLE_MS = 12;
 
 export class Interactor {
   constructor({ viewer, session, onStatus }) {
@@ -38,6 +40,8 @@ export class Interactor {
     this._down = null; // { x, y, button }
     this._dragPoint = null; // point index being drag-moved (MOVE mode) | null
     this._dragMoved = false;
+    this._dragPending = null; // last throttled drag sample awaiting apply
+    this._dragLast = 0; // performance.now() of the last applied sample
     this._raycaster = new THREE.Raycaster();
     this._pointer = new THREE.Vector2();
     this._hoverPending = null;
@@ -157,6 +161,12 @@ export class Interactor {
 
   _onUp(event) {
     if (this._dragPoint != null) {
+      if (this._dragPending) {
+        // Apply the final (throttled) position before committing.
+        const ev = this._dragPending;
+        this._dragPending = null;
+        this._dragApply(ev);
+      }
       this._dragPoint = null;
       this.viewer.controls.enabled = true;
       if (this._dragMoved) {
@@ -218,14 +228,28 @@ export class Interactor {
     }
   }
 
+  /** Apply one drag-move sample: project to the surface and live-move. */
+  _dragApply(event) {
+    const surf = this._pickSurface(event);
+    if (surf) {
+      this.session.movePointLive(this._dragPoint, surf.point);
+      this._dragMoved = true;
+      this.viewer.setHighlight(this._dragPoint, this.session.points);
+    }
+  }
+
   _onMove(event) {
     if (this._dragPoint != null) {
-      // Drag-moving a point: follow the surface under the pointer.
-      const surf = this._pickSurface(event);
-      if (surf) {
-        this.session.movePointLive(this._dragPoint, surf.point);
-        this._dragMoved = true;
-        this.viewer.setHighlight(this._dragPoint, this.session.points);
+      // Drag-move: time-throttle surface picks so high-frequency mice
+      // don't backlog raycast+refit work. The trailing position is
+      // always applied — here once the window elapses, or on release.
+      const now = performance.now();
+      if (now - this._dragLast >= DRAG_THROTTLE_MS) {
+        this._dragLast = now;
+        this._dragPending = null;
+        this._dragApply(event);
+      } else {
+        this._dragPending = { clientX: event.clientX, clientY: event.clientY };
       }
       return;
     }

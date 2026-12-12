@@ -26,6 +26,12 @@ export default function StatusBar({ mode, status }) {
       <span className="hidden shrink-0 items-center gap-4 text-dim/80 lg:flex">
         <span className="truncate">{MODE_HINTS[mode] || ""}</span>
         <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1">
+            <kbd className={KBD}>D</kbd>
+            <kbd className={KBD}>M</kbd>
+            <kbd className={KBD}>X</kbd>
+          </span>
+          modes
           <kbd className={KBD}>Z</kbd> undo
           <kbd className={KBD}>Enter</kbd> curve
           <kbd className={KBD}>Ctrl+S</kbd> save

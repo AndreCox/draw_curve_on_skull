@@ -163,6 +163,18 @@ export default function App() {
           }
           break;
         }
+        case "d":
+        case "D":
+          session.setMode(Mode.DRAW);
+          break;
+        case "m":
+        case "M":
+          session.setMode(Mode.MOVE);
+          break;
+        case "x":
+        case "X":
+          session.setMode(Mode.DELETE);
+          break;
         case "Escape":
           session.setMode(Mode.IDLE);
           break;
