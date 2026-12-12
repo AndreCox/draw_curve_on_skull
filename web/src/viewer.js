@@ -45,6 +45,7 @@ export class Viewer {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
+    this.controls.zoomToCursor = true;
 
     // Lights (physically-based units, r155+ defaults).
     const hemi = new THREE.HemisphereLight(0xffffff, 0xb0a898, 1.6);
@@ -375,18 +376,41 @@ export class Viewer {
 
   // ---------- camera ----------
 
-  frameSkull() {
+  frameSkull(animate = true) {
     if (!this.bounds) return;
     const sphere = this.bounds.getBoundingSphere(new THREE.Sphere());
     const fov = (this.camera.fov * Math.PI) / 180;
     const dist = (sphere.radius / Math.sin(fov / 2)) * 1.12;
     const dir = new THREE.Vector3(0.9, -1.2, 0.75).normalize();
-    this.camera.position.copy(sphere.center).addScaledVector(dir, dist);
+    const toPos = sphere.center.clone().addScaledVector(dir, dist);
+    const toTarget = sphere.center.clone();
     this.camera.near = Math.max(0.1, dist / 200);
     this.camera.far = dist * 12;
     this.camera.updateProjectionMatrix();
-    this.controls.target.copy(sphere.center);
-    this.controls.update();
+    if (this._frameAnim) {
+      cancelAnimationFrame(this._frameAnim);
+      this._frameAnim = null;
+    }
+    if (!animate) {
+      this.camera.position.copy(toPos);
+      this.controls.target.copy(toTarget);
+      this.controls.update();
+      return;
+    }
+    // Smooth ease-in-out tween (~550 ms); re-clicking cancels and retweens.
+    const fromPos = this.camera.position.clone();
+    const fromTarget = this.controls.target.clone();
+    const t0 = performance.now();
+    const DUR = 550;
+    const step = () => {
+      const k = Math.min(1, (performance.now() - t0) / DUR);
+      const e = k < 0.5 ? 2 * k * k : 1 - ((-2 * k + 2) ** 2) / 2;
+      this.camera.position.lerpVectors(fromPos, toPos, e);
+      this.controls.target.lerpVectors(fromTarget, toTarget, e);
+      this.controls.update();
+      this._frameAnim = k < 1 ? requestAnimationFrame(step) : null;
+    };
+    this._frameAnim = requestAnimationFrame(step);
   }
 
   // ---------- capture ----------
@@ -432,6 +456,7 @@ export class Viewer {
         m.dispose();
       }
     });
+    if (this._frameAnim) cancelAnimationFrame(this._frameAnim);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

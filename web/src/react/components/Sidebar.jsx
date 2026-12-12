@@ -34,6 +34,9 @@ function Card({
 export default function Sidebar({ session, app, skullInfo }) {
   const timerRef = useRef(null);
   const fit = session.fit;
+  // While drawing, show the provisional fit's length as a live estimate.
+  const live = !fit && session.preview ? session.preview : null;
+  const shown = fit || live;
   const [skullName, skullDetail] = skullInfo.split(" — ");
 
   const highlightRow = (i) => {
@@ -63,19 +66,29 @@ export default function Sidebar({ session, app, skullInfo }) {
         icon={<CurveIcon size={15} />}
         title="Curve length"
         accentBar
+        right={
+          live ? (
+            <span className="flex items-center gap-1.5 rounded-full bg-accent/15 px-2 py-px text-[0.6rem] font-bold tracking-wider text-[#a8c2ff] ring-1 ring-accent/30">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+              LIVE
+            </span>
+          ) : null
+        }
       >
         <div className="flex items-baseline gap-1.5">
           <span
             className={`text-[1.8rem] leading-none font-bold tracking-tight tabular-nums ${
-              fit ? "text-ink" : "text-dim/50"
+              fit ? "text-ink" : live ? "text-ink/85" : "text-dim/50"
             }`}
           >
-            {fit ? fit.lengthMm.toFixed(2) : "—"}
+            {shown ? shown.lengthMm.toFixed(2) : "—"}
           </span>
-          {fit && <span className="text-sm font-medium text-dim">mm</span>}
+          {shown && <span className="text-sm font-medium text-dim">mm</span>}
         </div>
         <div className="mt-2 text-[0.72rem] leading-snug text-dim">
-          Arc length of the fitted, projected, smoothed curve.
+          {live
+            ? "Live estimate from the points so far — updates as you click."
+            : "Arc length of the fitted, projected, smoothed curve."}
         </div>
       </Card>
 
