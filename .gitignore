@@ -9,3 +9,6 @@ web/node_modules/
 web/dist/
 # Default skull is a copy of the repo-root STL — too big for git.
 web/public/data/*.stl
+
+
+web/pnpm-lock.yaml
