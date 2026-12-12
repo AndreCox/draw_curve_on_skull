@@ -25,19 +25,19 @@ export default class ErrorBoundary extends Component {
     const { error } = this.state;
     if (!error) return this.props.children;
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 bg-chrome p-10 text-center text-ink">
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-canvas p-10 text-center text-ink">
         <div className="text-lg font-bold">Something went wrong</div>
         <div className="max-w-md text-sm leading-relaxed text-dim">
           The interface hit an unexpected error and stopped rendering. Your
           points and curve live in memory — reload to start fresh (saved
           exports are unaffected).
         </div>
-        <code className="max-w-lg overflow-hidden text-ellipsis rounded-lg border border-line bg-panel px-3 py-2 font-mono text-[0.72rem] text-dim">
+        <code className="max-w-lg overflow-hidden text-ellipsis rounded-lg border border-line bg-surface2 px-3 py-2 font-mono text-[0.72rem] text-dim">
           {String(error && error.message ? error.message : error)}
         </code>
         <button
           onClick={() => window.location.reload()}
-          className="cursor-pointer rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-accent/30 transition-colors hover:bg-[#4d86ff] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+          className="cursor-pointer rounded-lg bg-charcoal px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-black focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
         >
           Reload the app
         </button>

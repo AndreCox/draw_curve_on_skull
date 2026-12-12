@@ -16,28 +16,69 @@ import {
 } from "./icons.jsx";
 
 const GHOST =
-  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.8rem] font-medium whitespace-nowrap text-dim transition-colors hover:bg-panel2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-dim";
+  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.8rem] font-medium whitespace-nowrap text-dim transition-colors hover:bg-surface2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-dim";
 
 const MODES = [
   {
     m: Mode.DRAW,
     label: "Draw",
     Icon: PencilIcon,
+    kbd: "D",
     hint: "Draw mode — click the skull to add points (D)",
   },
   {
     m: Mode.MOVE,
     label: "Move",
     Icon: MoveIcon,
+    kbd: "M",
     hint: "Move mode — drag points along the skull to reposition them (M)",
   },
   {
     m: Mode.DELETE,
     label: "Delete",
     Icon: TrashIcon,
+    kbd: "X",
     hint: "Delete mode — click near a point to remove it (X)",
   },
 ];
+
+/** Device status LED — echoes the indicator light on the surgical platform. */
+const LED_STATE = {
+  [Mode.IDLE]: {
+    dot: "bg-[#34c759] shadow-[0_0_6px_rgba(52,199,89,0.55)]",
+    label: "Ready",
+  },
+  [Mode.DRAW]: {
+    dot: "bg-[#ff9f0a] shadow-[0_0_6px_rgba(255,159,10,0.5)]",
+    label: "Drawing",
+  },
+  [Mode.MOVE]: {
+    dot: "bg-[#ff9f0a] shadow-[0_0_6px_rgba(255,159,10,0.5)]",
+    label: "Moving",
+  },
+  [Mode.DELETE]: {
+    dot: "bg-[#d32f2f] shadow-[0_0_6px_rgba(211,47,47,0.5)]",
+    label: "Deleting",
+  },
+};
+
+function StatusLed({ mode }) {
+  const s = LED_STATE[mode] || LED_STATE[Mode.IDLE];
+  return (
+    <span
+      className="flex items-center gap-1.5 pr-1"
+      title={`System status: ${s.label}`}
+    >
+      <span
+        className={`h-[7px] w-[7px] rounded-full ${s.dot}`}
+        aria-hidden="true"
+      />
+      <span className="text-[0.58rem] font-semibold tracking-[0.16em] text-dim uppercase">
+        {s.label}
+      </span>
+    </span>
+  );
+}
 
 const Divider = () => <div className="h-6 w-px shrink-0 bg-line" aria-hidden="true" />;
 
@@ -48,13 +89,13 @@ function GridToggle({ checked, onChange }) {
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       title="Show or hide the reference grid"
-      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-[0.8rem] font-medium text-dim transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-[0.8rem] font-medium text-dim transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
     >
-      <GridIcon size={15} className={checked ? "text-accent" : ""} />
+      <GridIcon size={15} className={checked ? "text-charcoal" : ""} />
       Grid
       <span
         className={`relative ml-0.5 h-4 w-7 rounded-full transition-colors ${
-          checked ? "bg-accent" : "bg-line"
+          checked ? "bg-charcoal" : "bg-[#d6d9dd]"
         }`}
       >
         <span
@@ -80,18 +121,18 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
   const toggleMode = (m) => session.setMode(mode === m ? Mode.IDLE : m);
 
   return (
-    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel px-4 py-2">
+    <header className="relative z-10 flex flex-wrap items-center gap-x-3 gap-y-2 bg-surface px-4 py-2 shadow-[0_1px_0_rgba(28,28,30,0.04),0_2px_10px_rgba(28,28,30,0.05)]">
       {/* Brand */}
       <div className="flex items-center gap-2.5 pr-1">
-        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-accent to-[#8b5cf6] text-white shadow-md shadow-accent/25">
+        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-charcoal text-white shadow-sm">
           <SkullMark size={19} />
         </div>
         <div className="leading-tight">
-          <div className="text-[0.9rem] font-bold tracking-tight text-ink">
+          <div className="text-[0.9rem] font-semibold tracking-tight text-ink">
             Draw Curve on Skull
           </div>
-          <div className="text-[0.6rem] font-semibold tracking-[0.16em] text-dim uppercase">
-            Web edition
+          <div className="text-[0.6rem] font-medium tracking-[0.18em] text-dim uppercase">
+            Surgical planning
           </div>
         </div>
       </div>
@@ -100,11 +141,11 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
 
       {/* Mode segmented control */}
       <div
-        className="flex items-center gap-0.5 rounded-xl border border-line bg-chrome p-1"
+        className="flex items-center gap-0.5 rounded-full bg-surface2 p-[3px]"
         role="group"
         aria-label="Modes"
       >
-        {MODES.map(({ m, label, Icon, hint }) => {
+        {MODES.map(({ m, label, Icon, kbd, hint }) => {
           const active = mode === m;
           return (
             <button
@@ -112,14 +153,21 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
               onClick={() => toggleMode(m)}
               title={hint}
               aria-pressed={active}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[0.8rem] font-medium transition-all focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none ${
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[0.8rem] font-medium transition-all focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none ${
                 active
-                  ? "bg-accent text-white shadow-sm shadow-accent/40"
-                  : "text-dim hover:bg-panel2 hover:text-ink"
+                  ? "bg-charcoal text-white shadow-[0_1px_3px_rgba(28,28,30,0.3)]"
+                  : "text-dim hover:text-ink"
               }`}
             >
               <Icon size={15} />
               {label}
+              <kbd
+                className={`font-mono text-[0.6rem] ${
+                  active ? "text-white/55" : "text-faint"
+                }`}
+              >
+                {kbd}
+              </kbd>
             </button>
           );
         })}
@@ -163,10 +211,10 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
           onClick={() => session.toggleCurve()}
           title="Show or hide the fitted curve (Enter)"
           aria-pressed={session.curveVisible}
-          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.8rem] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none ${
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.8rem] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none ${
             session.curveVisible
-              ? "bg-accent/15 text-[#a8c2ff] ring-1 ring-accent/40"
-              : "text-dim hover:bg-panel2 hover:text-ink"
+              ? "bg-mag/10 text-mag ring-1 ring-mag/30"
+              : "text-dim hover:bg-surface2 hover:text-ink"
           }`}
         >
           <CurveIcon size={15} />
@@ -180,18 +228,20 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
               ? "Place at least 2 points to save"
               : "Save all outputs as a ZIP (Ctrl+S)"
           }
-          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[0.8rem] font-semibold whitespace-nowrap text-white shadow-sm shadow-accent/30 transition-colors focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none ${
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-charcoal px-3.5 py-1.5 text-[0.8rem] font-semibold whitespace-nowrap text-white shadow-sm transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none ${
             session.points.length < 2
               ? "cursor-default opacity-40"
-              : "hover:bg-[#4d86ff]"
+              : "hover:bg-black"
           }`}
         >
-          <SaveIcon size={15} /> Save
+          <SaveIcon size={15} /> Save export
         </button>
       </nav>
 
-      {/* View / file cluster */}
+      {/* Status + view / file cluster */}
       <div className="ml-auto flex items-center gap-1.5">
+        <StatusLed mode={mode} />
+        <Divider />
         <button
           className={GHOST}
           disabled={!app}

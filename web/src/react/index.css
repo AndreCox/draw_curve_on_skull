@@ -1,13 +1,23 @@
 @import "tailwindcss";
 
+/* 004 "Surgical Suite" palette — clinical white/charcoal monochrome with one
+   signal color (magenta, reserved for the burr hole). Inspired by the
+   da Vinci surgical platform: molded surfaces, quiet ordinals, LED status. */
 @theme {
-  --color-chrome: #14161d;
-  --color-panel: #1b1f28;
-  --color-panel2: #232937;
-  --color-line: #313a4b;
-  --color-ink: #eceff5;
-  --color-dim: #97a1b3;
-  --color-accent: #3b7bfd;
+  --color-canvas: #eceef0;
+  --color-surface: #fafafa;
+  --color-surface2: #f1f2f4;
+  --color-charcoal: #1c1c1e;
+  --color-chrome: #1c1c1e; /* dark anchor (status bar) — legacy alias */
+  --color-panel: #fafafa; /* legacy alias */
+  --color-panel2: #f1f2f4; /* legacy alias (insets / hovers) */
+  --color-line: #e2e4e7;
+  --color-ink: #1c1c1e;
+  --color-dim: #86898f;
+  --color-faint: #b3b6bb;
+  --color-fog: #9ba0a8; /* text on charcoal */
+  --color-accent: #1c1c1e; /* monochrome: accent = charcoal */
+  --color-mag: #c026d3; /* burr hole only */
   --color-viewport: #f6f6f4;
 }
 
@@ -19,7 +29,7 @@ body,
 
 body {
   margin: 0;
-  background: var(--color-chrome);
+  background: var(--color-canvas);
   color: var(--color-ink);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
@@ -28,7 +38,7 @@ body {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
 }
 
 canvas {

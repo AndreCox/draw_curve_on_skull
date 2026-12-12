@@ -82,10 +82,10 @@ export default function Viewport({
         className={`absolute inset-0 overflow-hidden ${CURSORS[session.mode] || ""}`}
       />
 
-      {/* Subtle vignette seating the bright 3D scene in the dark chrome. */}
+      {/* Subtle vignette seating the studio-lit 3D scene in the canvas. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-[5] bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(20,22,29,0.10)_100%)]"
+        className="pointer-events-none absolute inset-0 z-[5] bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(28,30,34,0.07)_100%)]"
       />
 
       {/* Live surface coordinates under the cursor (bottom-right, clear
@@ -93,7 +93,7 @@ export default function Viewport({
       <div
         ref={hudRef}
         aria-hidden="true"
-        className="pointer-events-none absolute right-3 bottom-3 z-[6] rounded-lg border border-line/60 bg-chrome/85 px-2.5 py-1.5 font-mono text-[0.7rem] tracking-wide text-dim opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-150 tabular-nums"
+        className="pointer-events-none absolute right-3 bottom-3 z-[6] rounded-lg border border-line bg-surface/90 px-2.5 py-1.5 font-mono text-[0.7rem] tracking-wide text-dim opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-150 tabular-nums"
       />
 
       {loading && (

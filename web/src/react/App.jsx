@@ -207,7 +207,7 @@ export default function App() {
   }, [app, session, save]);
 
   return (
-    <div className="flex h-full flex-col bg-chrome text-ink">
+    <div className="flex h-full flex-col bg-canvas text-ink">
       <Toolbar
         session={session}
         app={app}
