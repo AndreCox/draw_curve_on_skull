@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Mode } from "../../session.js";
+import { LIGHTING_MODES } from "../../lighting.js";
 import {
   PencilIcon,
   MoveIcon,
@@ -73,11 +74,29 @@ function GridToggle({ checked, onChange }) {
 export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
   const fileRef = useRef(null);
   const [grid, setGrid] = useState(true);
+  const [lighting, setLighting] = useState(() => {
+    try {
+      const saved = localStorage.getItem("dcc-lighting");
+      return LIGHTING_MODES.some((m) => m.id === saved) ? saved : "studio";
+    } catch {
+      return "studio";
+    }
+  });
   const mode = session.mode;
 
   useEffect(() => {
     if (app) app.viewer.setGridVisible(grid);
   }, [grid, app]);
+
+  useEffect(() => {
+    if (!app) return;
+    app.viewer.setLightingMode(lighting);
+    try {
+      localStorage.setItem("dcc-lighting", lighting);
+    } catch {
+      /* storage unavailable: the choice just won't persist */
+    }
+  }, [lighting, app]);
 
   const toggleMode = (m) => session.setMode(mode === m ? Mode.IDLE : m);
 
@@ -204,6 +223,31 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
       {/* View / file cluster */}
       <div className="ml-auto flex items-center gap-1.5">
         <Divider />
+        {/* Lighting segmented control */}
+        <div
+          className="flex items-center gap-0.5 rounded-full bg-surface2 p-[3px]"
+          role="group"
+          aria-label="Lighting mode"
+        >
+          {LIGHTING_MODES.map((m) => {
+            const active = lighting === m.id;
+            return (
+              <button
+                key={m.id}
+                onClick={() => setLighting(m.id)}
+                title={m.hint}
+                aria-pressed={active}
+                className={`cursor-pointer rounded-full px-2.5 py-1 text-[0.72rem] font-medium transition-all focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none ${
+                  active
+                    ? "bg-charcoal text-white shadow-[0_1px_3px_rgba(28,28,30,0.3)]"
+                    : "text-dim hover:text-ink"
+                }`}
+              >
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
         <button
           className={GHOST}
           disabled={!app}

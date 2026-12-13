@@ -13,6 +13,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { acceleratedRaycast, computeBoundsTree } from "three-mesh-bvh";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
+import {
+  getLightingMode,
+  applyLightRig,
+  loadHdriEnv,
+} from "./lighting.js";
 
 const SKULL_COLOR = 0xebd9bf;
 const POINT_COLOR = 0xffff00;
@@ -50,7 +55,8 @@ export class Viewer {
     // Studio environment map: shape-defining PBR reflections so the bone
     // scan reads as a solid surface instead of flat per-facet shading.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this._proceduralEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this._proceduralEnv;
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 10000);
@@ -87,6 +93,9 @@ export class Viewer {
     const rim = new THREE.DirectionalLight(0xffffff, 1.0);
     rim.position.set(-140, 460, 300);
     this.scene.add(hemi, key, fill, rim);
+    this._lights = { hemi, key, fill, rim };
+    this.lightingMode = "studio";
+    this._modeToken = 0; // guards stale HDRI resolves (see setLightingMode)
 
     // Groups: skull, overlays, grid.
     this.skullGroup = new THREE.Group();
@@ -307,6 +316,30 @@ export class Viewer {
 
   setGridVisible(v) {
     this.gridGroup.visible = v;
+  }
+
+  /**
+   * Switch the lighting mode (presets in lighting.js). The rig applies
+   * synchronously; HDRI environments load lazily and cache, and a stale
+   * resolve never clobbers a newer switch (token guard). The background
+   * stays the seamless studio colour in every mode.
+   */
+  setLightingMode(id) {
+    const mode = getLightingMode(id);
+    this.lightingMode = mode.id;
+    const token = ++this._modeToken;
+    applyLightRig(this.scene, this._lights, mode);
+    const env = mode.hdri
+      ? loadHdriEnv(this.renderer, mode.hdri)
+      : Promise.resolve(this._proceduralEnv);
+    env
+      .then((tex) => {
+        if (token === this._modeToken) this.scene.environment = tex;
+      })
+      .catch((err) => {
+        console.warn(`lighting mode "${mode.id}" failed to load:`, err);
+      });
+    return this.lightingMode;
   }
 
   // ---------- overlays ----------
