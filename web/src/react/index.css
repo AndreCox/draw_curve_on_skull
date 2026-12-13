@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+/* 004 "Surgical Suite" palette — clinical white/charcoal monochrome with one
+   signal color (medical blue, reserved for the burr hole and active toggles).
+   Inspired by the da Vinci surgical platform: molded surfaces, quiet ordinals. */
+@theme {
+  --color-canvas: #eceef0;
+  --color-surface: #fafafa;
+  --color-surface2: #f1f2f4;
+  --color-charcoal: #1c1c1e;
+  --color-chrome: #1c1c1e; /* dark anchor (status bar) — legacy alias */
+  --color-panel: #fafafa; /* legacy alias */
+  --color-panel2: #f1f2f4; /* legacy alias (insets / hovers) */
+  --color-line: #e2e4e7;
+  --color-ink: #1c1c1e;
+  --color-dim: #86898f;
+  --color-faint: #b3b6bb;
+  --color-fog: #9ba0a8; /* text on charcoal */
+  --color-accent: #1c1c1e; /* monochrome: accent = charcoal */
+  --color-signal: #005eb8; /* burr hole + active toggles */
+  --color-viewport: #f6f6f4;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: "Inter Variable", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+}
+
+canvas {
+  display: block;
+}
+
+/* Slim scrollbars for the point list. */
+.thin-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-line);
+  border-radius: 4px;
+}
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
