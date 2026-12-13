@@ -39,7 +39,7 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
 
       # web/public/data/*.stl is gitignored (15 MB default skull), but the
-      # identical file is tracked at the repo root — stage it before the
+      # identical file is tracked at the repo root -- stage it before the
       # build so dist/ carries it.
       - name: Stage default skull
         run: |
