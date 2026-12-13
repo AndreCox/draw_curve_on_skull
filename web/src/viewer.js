@@ -39,6 +39,10 @@ export class Viewer {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.NeutralToneMapping;
+    // Soft shadows: the key light's self-shadowing carves the brow, orbits
+    // and folds, and the ShadowMaterial floor grounds the skull on the grid.
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -60,13 +64,29 @@ export class Viewer {
     this.controls.maxDistance = 1500; // never get lost in space
 
     // Lights (physically-based units, r155+ defaults). The environment map
-    // now supplies most of the ambient; the directionals carve the form.
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xb0a898, 0.4);
-    const key = new THREE.DirectionalLight(0xffffff, 1.8);
+    // supplies the soft ambient (it halves the scan's facet quilt — keep it
+    // primary); the directionals carve the form: a shadow-casting key, a
+    // low fill for the shadow side, and a rim from behind-above that
+    // separates the pale silhouette from the light studio backdrop.
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xb0a898, 0.18);
+    const key = new THREE.DirectionalLight(0xffffff, 2.4);
     key.position.set(250, -320, 420);
-    const fill = new THREE.DirectionalLight(0xffffff, 0.5);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    const sc = key.shadow.camera;
+    sc.left = -150;
+    sc.right = 150;
+    sc.top = 150;
+    sc.bottom = -150;
+    sc.near = 1;
+    sc.far = 1600;
+    key.shadow.bias = -0.0002;
+    key.shadow.normalBias = 0.8; // scan micro-relief: keep acne off curved bone
+    const fill = new THREE.DirectionalLight(0xffffff, 0.42);
     fill.position.set(-260, 180, 120);
-    this.scene.add(hemi, key, fill);
+    const rim = new THREE.DirectionalLight(0xffffff, 1.0);
+    rim.position.set(-140, 460, 300);
+    this.scene.add(hemi, key, fill, rim);
 
     // Groups: skull, overlays, grid.
     this.skullGroup = new THREE.Group();
@@ -227,6 +247,8 @@ export class Viewer {
     });
     const display = new THREE.Mesh(displayGeo, displayMat);
     display.name = "skull-display";
+    display.castShadow = true;
+    display.receiveShadow = true;
     this.skullGroup.add(display);
     this._displayMesh = display;
     this.displayBuildMs = performance.now() - t1;
@@ -262,6 +284,25 @@ export class Viewer {
     const axes = new THREE.AxesHelper(Math.min(30, extent / 4));
     axes.position.set(this.bounds.min.x, this.bounds.min.y, this.bounds.min.z);
     this.gridGroup.add(axes);
+
+    // Contact-shadow floor: ShadowMaterial renders ONLY the shadow, so the
+    // skull grounds on the grid without a visible plane. Rebuilt per load
+    // (bounds-dependent); lives in the scene, not gridGroup, so hiding the
+    // grid keeps the grounding shadow. Picking is unaffected — the
+    // raycaster only ever tests the skull mesh (intersectObject(mesh)).
+    if (this._floor) {
+      this.scene.remove(this._floor);
+      this._floor.geometry.dispose();
+      this._floor.material.dispose();
+    }
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(extent * 1.6, extent * 1.6),
+      new THREE.ShadowMaterial({ opacity: 0.15, side: THREE.DoubleSide })
+    );
+    floor.position.set(center.x, center.y, this.bounds.min.z - 0.2);
+    floor.receiveShadow = true;
+    this.scene.add(floor);
+    this._floor = floor;
   }
 
   setGridVisible(v) {
