@@ -1,12 +1,16 @@
 name: Deploy web app to GitHub Pages
 
 # The web app (Vite + React) lives on web-ui; master is the Python/MATLAB
-# tool only. The job guard lets a future web-ui -> master merge deploy
-# unchanged. Project Pages serve under /draw_curve_on_skull/, so the build
-# runs with --base to rebase every asset URL.
+# tool only (no web/ there), so the workflow triggers on web-ui + manual
+# dispatch. Project Pages serve under /draw_curve_on_skull/, so the build
+# runs with --base to rebase every asset URL. NOTE: the github-pages
+# environment's deployment-branch policy must list every triggering
+# branch (web-ui was added via API) or jobs die at startup with zero
+# steps. Do NOT add a job-level `if: hashFiles(...)` — GitHub's workflow
+# compiler rejects the file outright ("workflow file issue", 0 jobs).
 on:
   push:
-    branches: [web-ui, master]
+    branches: [web-ui]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +24,6 @@ concurrency:
 
 jobs:
   deploy:
-    # if: hashFiles('web/package.json') != ''   # BISECT: testing without job-level if
     runs-on: ubuntu-latest
     environment:
       name: github-pages
