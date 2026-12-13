@@ -1,0 +1,6 @@
+# Written by `pnpm approve-builds esbuild` (pnpm 12 format: allowBuilds).
+# esbuild's postinstall must run for vite to work. The old package.json
+# `pnpm.onlyBuiltDependencies` field is ignored by pnpm >= 10 — fresh CI
+# installs hard-fail with ERR_PNPM_IGNORED_BUILDS without this file.
+allowBuilds:
+  esbuild: true
