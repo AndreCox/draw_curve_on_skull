@@ -10,7 +10,7 @@ name: Deploy web app to GitHub Pages
 # compiler rejects the file outright ("workflow file issue", 0 jobs).
 on:
   push:
-    branches: [web-ui]
+    branches: [web-ui, master]
   workflow_dispatch:
 
 permissions:
