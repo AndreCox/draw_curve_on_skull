@@ -81,7 +81,7 @@ function report(label, defl) {
 }
 
 console.log(`clicks: ${clicks.length}, L=${fit.lengthMm.toFixed(2)} mm`);
-for (const name of ["resampled", "lifted", "final"]) {
+for (const name of ["resampled", "smoothed", "lifted", "finished", "final"]) {
   if (stages[name]) report(`${name} polyline`, deflections(stages[name]));
 }
 report("final polyline", deflections(fit.points));

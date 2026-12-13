@@ -107,6 +107,33 @@ const LIFT_LATERAL_MAX_MM = 1.0;
  *  must sit overhead-ish, or the facet merely reaches toward the sample
  *  from a distant rim and would drag a taut bridge onto it. */
 const LIFT_CENTROID_MAX_MM = 0.7;
+/** Depth cap on K-scan candidates: a guarded facet measuring deeper than
+ *  this is not "my surface, slightly sunk" — it is rim geometry beside a
+ *  void the curve is bridging. Measured on the reference skull: the
+ *  burr-hole opening fed a +1.27 mm phantom pen to a sample standing in
+ *  the void (phi=0) — the rim facet passed the side test (the centroid-
+ *  radial there leans along the rim normal), the 0.7 mm centroid guard
+ *  (lateral 0.33) and the 1.0 mm projection guard — and the biased lift
+ *  answered it with a 1 mm bump that kinked the curve 46°. Deeper
+ *  measurements fall through to the radial march, which either finds the
+ *  true surface overhead (genuine deep burial / escapee — march landings
+ *  are NOT capped) or nothing (taut bridge preserved). */
+const LIFT_PEN_CAP_MM = 0.8;
+/** Finishing window: the lift's movement field is continuous but carries
+ *  facet-scale residual noise (±0.05 mm/sample) that reads as zigzag at
+ *  0.375 mm sample spacing (measured on the reference skull: p90 deflection
+ *  2.1° at the smoothed stage -> 9.9° after the lift). The lifted curve
+ *  gets one more centred moving average here — straight bridge chords are
+ *  invariant under averaging and the click corners were already rounded
+ *  by the stage-4 average, so the character of the path is unchanged. */
+const FINISH_WINDOW = 15;
+/** Biased-lift threshold after the finishing average: samples shallower
+ *  than this are invisible (the 1.2 mm tube still protrudes >0.8 mm) and
+ *  stay put; deeper ones move by exactly the excess along the radial, in
+ *  the same dilate+mean movement field — sparse, small and smooth, so the
+ *  re-guarantee does not reintroduce the zigzag. Voids (bridges, wide
+ *  openings) measure no penetration and are never touched. */
+const FINISH_SAFE_PEN_MM = 0.3;
 
 /**
  * Smoothed outward normal at a point: distance-weighted average of facet
@@ -297,7 +324,11 @@ function centroidLateralSq(mesh, f, p) {
  * Samples on/above the surface do not move; the Python-parity smooth
  * sections survive intact.
  */
-export function conformLift(rows, mesh) {
+export function conformLift(rows, mesh, options = {}) {
+  // penBias: measured penetration is reduced by this much before the
+  // movement field is built — the finishing pass calls the lift with a
+  // bias so only samples deeper than the invisible threshold move.
+  const penBias = options.penBias ?? 0;
   const centroid = meshCentroid(mesh);
   const n = rows.length;
   let cur = rows.map((p) => [p[0], p[1], p[2]]);
@@ -335,13 +366,14 @@ export function conformLift(rows, mesh) {
         const sd = nf[0] * dx + nf[1] * dy + nf[2] * dz;
         const d2 = dx * dx + dy * dy + dz * dz;
         if (d2 - sd * sd > latMax2) continue; // rim / fold flank, not our wall
+        if (sd < -LIFT_PEN_CAP_MM) continue; // deep rim beside a void — march decides
         if (d2 < bestD2) {
           bestD2 = d2;
           bestSd = sd;
         }
       }
       if (bestD2 < Infinity) {
-        pen[i] = -bestSd;
+        pen[i] = -bestSd - penBias;
         continue;
       }
       // No candidate within K-nearest reach: a deep escapee into the cavity
@@ -362,7 +394,7 @@ export function conformLift(rows, mesh) {
           dx * dx + dy * dy + dz * dz - sd * sd <= latMax2 &&
           centroidLateralSq(mesh, hit.f, p) <= centMax2
         ) {
-          pen[i] = -sd;
+          pen[i] = -sd - penBias;
         }
       }
     }
@@ -885,6 +917,7 @@ export function fitCurve(clickedRows, mesh, options = {}) {
   //    sideways), which stretch the curve — measured +11% length on the
   //    thin-shell regression test.
   const smoothed = movingAverageFlat(resampled, smoothWindow);
+  if (options.onStage) options.onStage("smoothed", pointRows(smoothed));
 
   // 5. Conform lift (v3 cling-film guarantee): the smoothing above can still
   //    leave samples a few tenths below the skin, and untangle excursions /
@@ -896,8 +929,35 @@ export function fitCurve(clickedRows, mesh, options = {}) {
   //    below the surface. On/above-surface samples and taut bridges over
   //    holes do not move; the lift is radial-only, never a lateral
   //    re-projection, so no clamp jumps and no length stretching.
-  const points = conformLift(pointRows(smoothed), mesh);
-  if (options.onStage) options.onStage("lifted", points.map((p) => [...p]));
+  const lifted = conformLift(pointRows(smoothed), mesh);
+  if (options.onStage) options.onStage("lifted", lifted.map((p) => [...p]));
+
+  // 6. Finish. The lift's movement field is continuous but carries
+  //    facet-scale residual noise (~±0.05 mm/sample) that reads as zigzag
+  //    at the 0.375 mm sample spacing (measured: p90 deflection 2.1° at
+  //    the smoothed stage -> 9.9° after the lift). One more centred
+  //    moving average kills it — straight bridge chords are invariant
+  //    under averaging — then two light Laplacian passes round the
+  //    single-sample spikes the average leaves behind (mixing a lifted
+  //    bone-side sample with a chord-side one across the burr-hole edge
+  //    kinked 46° under the average alone), and the BIASED lift that
+  //    follows re-guarantees the surface: only samples sunk deeper than
+  //    FINISH_SAFE_PEN_MM (invisible: the tube still protrudes >0.8 mm)
+  //    move, by exactly the excess, in the same smooth movement field.
+  let finished = pointRows(movingAverageFlat(flattenPoints(lifted), FINISH_WINDOW));
+  for (let iter = 0; iter < 2; iter++) {
+    const out = finished.map((p) => [p[0], p[1], p[2]]);
+    for (let i = 1; i < finished.length - 1; i++) {
+      for (let k = 0; k < 3; k++) {
+        out[i][k] =
+          finished[i][k] +
+          0.5 * ((finished[i - 1][k] + finished[i + 1][k]) / 2 - finished[i][k]);
+      }
+    }
+    finished = out;
+  }
+  const points = conformLift(finished, mesh, { penBias: FINISH_SAFE_PEN_MM });
+  if (options.onStage) options.onStage("finished", points.map((p) => [...p]));
 
   const sMm = arclengthFlat(flattenPoints(points));
   return {
