@@ -57,6 +57,10 @@ jobs:
         run: pnpm exec vite build --base=/draw_curve_on_skull/
         working-directory: web
 
+      # .nojekyll: Pages must NOT run Jekyll over the static dist.
+      - name: Mark dist as no-jekyll
+        run: touch web/dist/.nojekyll
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
