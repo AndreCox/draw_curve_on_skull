@@ -20,11 +20,11 @@ concurrency:
 
 jobs:
   deploy:
-    if: hashFiles('web/package.json') != ''
+    # if: hashFiles('web/package.json') != ''   # BISECT: testing without job-level if
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    # environment:                            # BISECT: testing without environment
+    #   name: github-pages
+    #   url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
