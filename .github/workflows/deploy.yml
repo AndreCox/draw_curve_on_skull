@@ -1,0 +1,64 @@
+name: Deploy web app to GitHub Pages
+
+# The web app (Vite + React) lives on web-ui; master is the Python/MATLAB
+# tool only. The job guard lets a future web-ui -> master merge deploy
+# unchanged. Project Pages serve under /draw_curve_on_skull/, so the build
+# runs with --base to rebase every asset URL.
+on:
+  push:
+    branches: [web-ui, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: hashFiles('web/package.json') != ''
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      # web/public/data/*.stl is gitignored (15 MB default skull), but the
+      # identical file is tracked at the repo root — stage it before the
+      # build so dist/ carries it.
+      - name: Stage default skull
+        run: |
+          mkdir -p web/public/data
+          cp Sagittal_ver1_2.5mm_thick_rev2.stl web/public/data/skull.stl
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+        working-directory: web
+
+      - name: Build
+        run: pnpm exec vite build --base=/draw_curve_on_skull/
+        working-directory: web
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

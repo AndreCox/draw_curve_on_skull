@@ -105,7 +105,7 @@ export default function Toolbar({ session, app, onSave, onLoadStlBuffer }) {
       {/* Brand */}
       <div className="flex items-center gap-2.5 pr-1">
         <img
-          src="/brand/skull_logo_micro.svg"
+          src={import.meta.env.BASE_URL + "brand/skull_logo_micro.svg"}
           alt=""
           className="h-10 w-10 shrink-0 object-contain"
         />
