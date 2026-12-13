@@ -1,4 +1,4 @@
-# Draw Curve on Skull — Web
+# Draw Curve on Skull: Web
 
 Browser tool for drawing and measuring surgical trajectory curves on skull STL models. The curve you draw defines the path for a concentric push-pull robot (CPPR).
 
